@@ -105,7 +105,7 @@ class WorkflowExecuteRequest(BaseModel):
     name: str
     prompt: str
     tasks: List[Dict[str, Any]] = []
-    model: str = "claude-3-5-sonnet-20241022"
+    model: str = "claude-sonnet-4-20250514"
 
 # Chatbot Models
 class Chatbot(BaseModel):
