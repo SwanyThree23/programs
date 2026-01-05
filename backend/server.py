@@ -872,6 +872,435 @@ async def get_analytics_events(
     events = await db.analytics_events.find(query, {"_id": 0}).sort("timestamp", -1).limit(limit).to_list(limit)
     return events
 
+# ==================== STREAMING ROUTES ====================
+
+@api_router.get("/streams", response_model=List[Stream])
+async def get_streams(status: Optional[StreamStatus] = None, limit: int = 50):
+    """Get all streams with optional status filter"""
+    query = {}
+    if status:
+        query["status"] = status.value
+    
+    streams = await db.streams.find(query, {"_id": 0}).sort("created_at", -1).limit(limit).to_list(limit)
+    
+    for stream in streams:
+        for field in ['created_at', 'scheduled_at', 'started_at', 'ended_at']:
+            if isinstance(stream.get(field), str):
+                stream[field] = datetime.fromisoformat(stream[field])
+    
+    return streams
+
+@api_router.get("/stream/{stream_id}", response_model=Stream)
+async def get_stream(stream_id: str):
+    """Get a single stream by ID"""
+    stream = await db.streams.find_one({"id": stream_id}, {"_id": 0})
+    if not stream:
+        raise HTTPException(status_code=404, detail="Stream not found")
+    return stream
+
+@api_router.post("/streams", response_model=Stream)
+async def create_stream(stream_input: StreamCreate):
+    """Create a new multi-platform stream"""
+    destinations = []
+    for dest in stream_input.destinations:
+        destinations.append(StreamDestination(
+            platform=StreamPlatform(dest.get("platform", "youtube")),
+            stream_key=dest.get("stream_key"),
+            rtmp_url=dest.get("rtmp_url"),
+            enabled=dest.get("enabled", True)
+        ))
+    
+    stream = Stream(
+        title=stream_input.title,
+        description=stream_input.description,
+        destinations=destinations,
+        scheduled_at=stream_input.scheduled_at
+    )
+    
+    doc = serialize_datetime(stream.model_dump())
+    # Convert destinations to dicts
+    doc["destinations"] = [d.model_dump() if hasattr(d, 'model_dump') else d for d in stream.destinations]
+    await db.streams.insert_one(doc)
+    
+    await log_analytics_event("created", "stream", stream.id)
+    await manager.broadcast({"type": "stream_created", "data": {"id": stream.id, "title": stream.title}})
+    
+    return stream
+
+@api_router.put("/stream/{stream_id}", response_model=Stream)
+async def update_stream(stream_id: str, stream_update: StreamUpdate):
+    """Update a stream"""
+    existing = await db.streams.find_one({"id": stream_id})
+    if not existing:
+        raise HTTPException(status_code=404, detail="Stream not found")
+    
+    update_data = {k: v for k, v in stream_update.model_dump().items() if v is not None}
+    
+    await db.streams.update_one({"id": stream_id}, {"$set": update_data})
+    
+    updated = await db.streams.find_one({"id": stream_id}, {"_id": 0})
+    await log_analytics_event("updated", "stream", stream_id, update_data)
+    await manager.broadcast({"type": "stream_updated", "data": serialize_datetime(updated)})
+    
+    return updated
+
+@api_router.post("/stream/{stream_id}/start")
+async def start_stream(stream_id: str, background_tasks: BackgroundTasks):
+    """Start a multi-platform stream"""
+    stream = await db.streams.find_one({"id": stream_id})
+    if not stream:
+        raise HTTPException(status_code=404, detail="Stream not found")
+    
+    if stream.get("status") == "live":
+        raise HTTPException(status_code=400, detail="Stream is already live")
+    
+    # Update stream status
+    await db.streams.update_one(
+        {"id": stream_id},
+        {
+            "$set": {
+                "status": StreamStatus.CONNECTING.value,
+                "started_at": datetime.now(timezone.utc).isoformat()
+            }
+        }
+    )
+    
+    # Simulate stream connection in background
+    background_tasks.add_task(simulate_stream_start, stream_id)
+    
+    await manager.broadcast({"type": "stream_starting", "data": {"id": stream_id}})
+    
+    return {"message": "Stream starting", "stream_id": stream_id, "status": "connecting"}
+
+async def simulate_stream_start(stream_id: str):
+    """Simulate stream connection process"""
+    await asyncio.sleep(2)  # Simulate connection time
+    
+    # Update to live status
+    await db.streams.update_one(
+        {"id": stream_id},
+        {
+            "$set": {
+                "status": StreamStatus.LIVE.value,
+                "destinations.$[].status": StreamStatus.LIVE.value
+            }
+        }
+    )
+    
+    await log_analytics_event("started", "stream", stream_id)
+    await manager.broadcast({"type": "stream_live", "data": {"id": stream_id, "status": "live"}})
+
+@api_router.post("/stream/{stream_id}/stop")
+async def stop_stream(stream_id: str):
+    """Stop a multi-platform stream"""
+    stream = await db.streams.find_one({"id": stream_id})
+    if not stream:
+        raise HTTPException(status_code=404, detail="Stream not found")
+    
+    if stream.get("status") != "live":
+        raise HTTPException(status_code=400, detail="Stream is not live")
+    
+    # Calculate duration
+    started_at = stream.get("started_at")
+    duration = 0
+    if started_at:
+        if isinstance(started_at, str):
+            started_at = datetime.fromisoformat(started_at)
+        duration = int((datetime.now(timezone.utc) - started_at).total_seconds())
+    
+    await db.streams.update_one(
+        {"id": stream_id},
+        {
+            "$set": {
+                "status": StreamStatus.ENDED.value,
+                "ended_at": datetime.now(timezone.utc).isoformat(),
+                "duration_seconds": duration
+            }
+        }
+    )
+    
+    await log_analytics_event("ended", "stream", stream_id, {"duration": duration})
+    await manager.broadcast({"type": "stream_ended", "data": {"id": stream_id, "duration": duration}})
+    
+    return {"message": "Stream ended", "stream_id": stream_id, "duration_seconds": duration}
+
+@api_router.delete("/stream/{stream_id}")
+async def delete_stream(stream_id: str):
+    """Delete a stream"""
+    result = await db.streams.delete_one({"id": stream_id})
+    if result.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Stream not found")
+    
+    await log_analytics_event("deleted", "stream", stream_id)
+    
+    return {"message": "Stream deleted successfully"}
+
+# ==================== DEPLOYMENT ROUTES ====================
+
+@api_router.get("/deployments", response_model=List[Deployment])
+async def get_deployments(
+    environment: Optional[DeploymentEnvironment] = None,
+    status: Optional[DeploymentStatus] = None,
+    limit: int = 50
+):
+    """Get all deployments with optional filters"""
+    query = {}
+    if environment:
+        query["environment"] = environment.value
+    if status:
+        query["status"] = status.value
+    
+    deployments = await db.deployments.find(query, {"_id": 0}).sort("created_at", -1).limit(limit).to_list(limit)
+    
+    for deployment in deployments:
+        for field in ['created_at', 'started_at', 'completed_at']:
+            if isinstance(deployment.get(field), str):
+                deployment[field] = datetime.fromisoformat(deployment[field])
+    
+    return deployments
+
+@api_router.get("/deployment/{deployment_id}", response_model=Deployment)
+async def get_deployment(deployment_id: str):
+    """Get a single deployment by ID"""
+    deployment = await db.deployments.find_one({"id": deployment_id}, {"_id": 0})
+    if not deployment:
+        raise HTTPException(status_code=404, detail="Deployment not found")
+    return deployment
+
+@api_router.post("/deployments", response_model=Deployment)
+async def create_deployment(deployment_input: DeploymentCreate, background_tasks: BackgroundTasks):
+    """Create and start a new deployment"""
+    # Create initial services
+    services = [
+        ServiceHealth(name="api-server", status="pending", cpu_usage=0, memory_usage=0),
+        ServiceHealth(name="worker", status="pending", cpu_usage=0, memory_usage=0),
+        ServiceHealth(name="database", status="healthy", cpu_usage=15.5, memory_usage=45.2, uptime_seconds=86400)
+    ]
+    
+    deployment = Deployment(
+        name=deployment_input.name,
+        version=deployment_input.version,
+        environment=deployment_input.environment,
+        replicas=0,
+        target_replicas=deployment_input.replicas,
+        cpu_limit=deployment_input.cpu_limit,
+        memory_limit=deployment_input.memory_limit,
+        image=deployment_input.image,
+        services=services,
+        status=DeploymentStatus.BUILDING,
+        logs=[f"[{datetime.now(timezone.utc).isoformat()}] Deployment initiated"]
+    )
+    
+    doc = serialize_datetime(deployment.model_dump())
+    doc["services"] = [s.model_dump() if hasattr(s, 'model_dump') else s for s in deployment.services]
+    await db.deployments.insert_one(doc)
+    
+    # Start deployment process in background
+    background_tasks.add_task(process_deployment, deployment.id)
+    
+    await log_analytics_event("created", "deployment", deployment.id, {"version": deployment.version})
+    await manager.broadcast({"type": "deployment_created", "data": {"id": deployment.id, "name": deployment.name}})
+    
+    return deployment
+
+async def process_deployment(deployment_id: str):
+    """Background task to simulate deployment process"""
+    try:
+        # Building phase
+        await asyncio.sleep(2)
+        await db.deployments.update_one(
+            {"id": deployment_id},
+            {
+                "$set": {"status": DeploymentStatus.DEPLOYING.value},
+                "$push": {"logs": f"[{datetime.now(timezone.utc).isoformat()}] Build completed, deploying..."}
+            }
+        )
+        await manager.broadcast({"type": "deployment_progress", "data": {"id": deployment_id, "status": "deploying", "progress": 50}})
+        
+        # Deploying phase
+        await asyncio.sleep(3)
+        
+        # Get target replicas
+        deployment = await db.deployments.find_one({"id": deployment_id})
+        target_replicas = deployment.get("target_replicas", 1)
+        
+        # Update to running
+        await db.deployments.update_one(
+            {"id": deployment_id},
+            {
+                "$set": {
+                    "status": DeploymentStatus.RUNNING.value,
+                    "replicas": target_replicas,
+                    "started_at": datetime.now(timezone.utc).isoformat(),
+                    "completed_at": datetime.now(timezone.utc).isoformat(),
+                    "services": [
+                        {"name": "api-server", "status": "healthy", "cpu_usage": 25.3, "memory_usage": 156.8, "response_time_ms": 45, "uptime_seconds": 0},
+                        {"name": "worker", "status": "healthy", "cpu_usage": 18.7, "memory_usage": 128.4, "response_time_ms": 0, "uptime_seconds": 0},
+                        {"name": "database", "status": "healthy", "cpu_usage": 15.5, "memory_usage": 256.0, "response_time_ms": 12, "uptime_seconds": 86400}
+                    ]
+                },
+                "$push": {"logs": f"[{datetime.now(timezone.utc).isoformat()}] Deployment successful! {target_replicas} replica(s) running"}
+            }
+        )
+        
+        await log_analytics_event("completed", "deployment", deployment_id, {"success": True})
+        await manager.broadcast({"type": "deployment_completed", "data": {"id": deployment_id, "status": "running"}})
+        
+    except Exception as e:
+        logger.error(f"Deployment {deployment_id} failed: {e}")
+        await db.deployments.update_one(
+            {"id": deployment_id},
+            {
+                "$set": {"status": DeploymentStatus.FAILED.value},
+                "$push": {"logs": f"[{datetime.now(timezone.utc).isoformat()}] Deployment failed: {str(e)}"}
+            }
+        )
+        await manager.broadcast({"type": "deployment_failed", "data": {"id": deployment_id, "error": str(e)}})
+
+@api_router.post("/deployment/{deployment_id}/action")
+async def deployment_action(deployment_id: str, action: DeploymentAction, background_tasks: BackgroundTasks):
+    """Perform an action on a deployment (start, stop, restart, scale, rollback)"""
+    deployment = await db.deployments.find_one({"id": deployment_id})
+    if not deployment:
+        raise HTTPException(status_code=404, detail="Deployment not found")
+    
+    action_type = action.action.lower()
+    
+    if action_type == "stop":
+        await db.deployments.update_one(
+            {"id": deployment_id},
+            {
+                "$set": {"status": DeploymentStatus.STOPPED.value, "replicas": 0},
+                "$push": {"logs": f"[{datetime.now(timezone.utc).isoformat()}] Deployment stopped"}
+            }
+        )
+        await manager.broadcast({"type": "deployment_stopped", "data": {"id": deployment_id}})
+        return {"message": "Deployment stopped", "status": "stopped"}
+    
+    elif action_type == "start":
+        target = deployment.get("target_replicas", 1)
+        await db.deployments.update_one(
+            {"id": deployment_id},
+            {
+                "$set": {"status": DeploymentStatus.RUNNING.value, "replicas": target},
+                "$push": {"logs": f"[{datetime.now(timezone.utc).isoformat()}] Deployment started with {target} replicas"}
+            }
+        )
+        await manager.broadcast({"type": "deployment_started", "data": {"id": deployment_id}})
+        return {"message": "Deployment started", "status": "running", "replicas": target}
+    
+    elif action_type == "restart":
+        await db.deployments.update_one(
+            {"id": deployment_id},
+            {
+                "$set": {"status": DeploymentStatus.DEPLOYING.value},
+                "$push": {"logs": f"[{datetime.now(timezone.utc).isoformat()}] Restarting deployment..."}
+            }
+        )
+        background_tasks.add_task(process_deployment, deployment_id)
+        return {"message": "Deployment restarting", "status": "deploying"}
+    
+    elif action_type == "scale":
+        if action.replicas is None:
+            raise HTTPException(status_code=400, detail="Replicas count required for scale action")
+        
+        await db.deployments.update_one(
+            {"id": deployment_id},
+            {
+                "$set": {"replicas": action.replicas, "target_replicas": action.replicas},
+                "$push": {"logs": f"[{datetime.now(timezone.utc).isoformat()}] Scaled to {action.replicas} replicas"}
+            }
+        )
+        await manager.broadcast({"type": "deployment_scaled", "data": {"id": deployment_id, "replicas": action.replicas}})
+        return {"message": f"Scaled to {action.replicas} replicas", "replicas": action.replicas}
+    
+    elif action_type == "rollback":
+        await db.deployments.update_one(
+            {"id": deployment_id},
+            {
+                "$set": {"status": DeploymentStatus.ROLLING_BACK.value},
+                "$push": {"logs": f"[{datetime.now(timezone.utc).isoformat()}] Rolling back to previous version..."}
+            }
+        )
+        # Simulate rollback
+        await asyncio.sleep(1)
+        await db.deployments.update_one(
+            {"id": deployment_id},
+            {
+                "$set": {"status": DeploymentStatus.RUNNING.value},
+                "$push": {"logs": f"[{datetime.now(timezone.utc).isoformat()}] Rollback completed"}
+            }
+        )
+        await manager.broadcast({"type": "deployment_rolled_back", "data": {"id": deployment_id}})
+        return {"message": "Rollback completed", "status": "running"}
+    
+    else:
+        raise HTTPException(status_code=400, detail=f"Unknown action: {action_type}")
+
+@api_router.get("/deployment/{deployment_id}/logs")
+async def get_deployment_logs(deployment_id: str, limit: int = 100):
+    """Get deployment logs"""
+    deployment = await db.deployments.find_one({"id": deployment_id}, {"_id": 0, "logs": 1})
+    if not deployment:
+        raise HTTPException(status_code=404, detail="Deployment not found")
+    
+    logs = deployment.get("logs", [])[-limit:]
+    return {"deployment_id": deployment_id, "logs": logs}
+
+@api_router.delete("/deployment/{deployment_id}")
+async def delete_deployment(deployment_id: str):
+    """Delete a deployment"""
+    deployment = await db.deployments.find_one({"id": deployment_id})
+    if not deployment:
+        raise HTTPException(status_code=404, detail="Deployment not found")
+    
+    if deployment.get("status") == DeploymentStatus.RUNNING.value:
+        raise HTTPException(status_code=400, detail="Cannot delete a running deployment. Stop it first.")
+    
+    await db.deployments.delete_one({"id": deployment_id})
+    await log_analytics_event("deleted", "deployment", deployment_id)
+    
+    return {"message": "Deployment deleted successfully"}
+
+@api_router.get("/system/health")
+async def get_system_health():
+    """Get overall system health status"""
+    # Get running deployments
+    running_deployments = await db.deployments.find(
+        {"status": DeploymentStatus.RUNNING.value},
+        {"_id": 0}
+    ).to_list(100)
+    
+    # Aggregate service health
+    all_services = []
+    for dep in running_deployments:
+        for service in dep.get("services", []):
+            all_services.append(service)
+    
+    healthy_count = sum(1 for s in all_services if s.get("status") == "healthy")
+    total_services = len(all_services)
+    
+    # Get active streams
+    active_streams = await db.streams.count_documents({"status": StreamStatus.LIVE.value})
+    
+    return {
+        "status": "healthy" if healthy_count == total_services or total_services == 0 else "degraded",
+        "services": {
+            "total": total_services,
+            "healthy": healthy_count,
+            "unhealthy": total_services - healthy_count
+        },
+        "deployments": {
+            "running": len(running_deployments),
+            "total": await db.deployments.count_documents({})
+        },
+        "streams": {
+            "live": active_streams,
+            "total": await db.streams.count_documents({})
+        },
+        "timestamp": datetime.now(timezone.utc).isoformat()
+    }
+
 # ==================== WEBSOCKET ENDPOINT ====================
 
 @app.websocket("/ws/{client_id}")
