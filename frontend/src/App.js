@@ -122,6 +122,8 @@ const navItems = [
   { path: "/workflows", label: "AI Workflows", icon: Workflow },
   { path: "/chatbots", label: "Chatbots", icon: Bot },
   { path: "/podcasts", label: "Podcast Studio", icon: Mic },
+  { path: "/streaming", label: "Streaming", icon: Video },
+  { path: "/deployments", label: "Deployments", icon: Server },
   { path: "/projects", label: "Projects", icon: FolderKanban },
   { path: "/analytics", label: "Analytics", icon: BarChart3 },
 ];
