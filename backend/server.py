@@ -13,7 +13,7 @@ import asyncio
 import json
 import httpx
 from enum import Enum
-from emergentintegrations.llm.anthropic import AnthropicClient
+from emergentintegrations.llm.chat import LlmChat, UserMessage
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -26,9 +26,6 @@ db = client[os.environ['DB_NAME']]
 # API Keys
 EMERGENT_LLM_KEY = os.environ.get('EMERGENT_LLM_KEY', '')
 MANYCHAT_API_KEY = os.environ.get('MANYCHAT_API_KEY', '')
-
-# Initialize Anthropic client with Emergent LLM Key
-anthropic_client = AnthropicClient(api_key=EMERGENT_LLM_KEY)
 
 # Create the main app
 app = FastAPI(title="T-Smooth Productions API", version="1.0.0")
