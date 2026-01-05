@@ -30,7 +30,24 @@ import {
   TrendingUp,
   Users,
   Radio,
-  Sparkles
+  Sparkles,
+  Video,
+  Server,
+  Square,
+  RotateCcw,
+  ArrowUpDown,
+  Tv,
+  Globe,
+  Youtube,
+  Circle,
+  Pause,
+  StopCircle,
+  RefreshCw,
+  Terminal,
+  Cpu,
+  HardDrive,
+  Wifi,
+  WifiOff
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from "@/components/ui/card";
@@ -44,6 +61,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Label } from "@/components/ui/label";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
+import { Switch } from "@/components/ui/switch";
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -78,6 +96,24 @@ const api = {
   // Analytics
   getStats: () => axios.get(`${API}/analytics/stats`),
   getEvents: () => axios.get(`${API}/analytics/events`),
+  
+  // Streaming
+  getStreams: () => axios.get(`${API}/streams`),
+  getStream: (id) => axios.get(`${API}/stream/${id}`),
+  createStream: (data) => axios.post(`${API}/streams`, data),
+  updateStream: (id, data) => axios.put(`${API}/stream/${id}`, data),
+  startStream: (id) => axios.post(`${API}/stream/${id}/start`),
+  stopStream: (id) => axios.post(`${API}/stream/${id}/stop`),
+  deleteStream: (id) => axios.delete(`${API}/stream/${id}`),
+  
+  // Deployments
+  getDeployments: () => axios.get(`${API}/deployments`),
+  getDeployment: (id) => axios.get(`${API}/deployment/${id}`),
+  createDeployment: (data) => axios.post(`${API}/deployments`, data),
+  deploymentAction: (id, data) => axios.post(`${API}/deployment/${id}/action`, data),
+  getDeploymentLogs: (id) => axios.get(`${API}/deployment/${id}/logs`),
+  deleteDeployment: (id) => axios.delete(`${API}/deployment/${id}`),
+  getSystemHealth: () => axios.get(`${API}/system/health`),
 };
 
 // Navigation Items
