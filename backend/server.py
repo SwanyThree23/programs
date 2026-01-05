@@ -221,7 +221,7 @@ manager = ConnectionManager()
 
 # ==================== AI SERVICE ====================
 
-async def call_claude_api(prompt: str, system_prompt: str = "", model: str = "claude-3-5-sonnet-20241022") -> str:
+async def call_claude_api(prompt: str, system_prompt: str = "", model: str = "claude-sonnet-4-20250514") -> str:
     """Call Claude API using Emergent LLM Key via emergentintegrations"""
     try:
         session_id = str(uuid.uuid4())
