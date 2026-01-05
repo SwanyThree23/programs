@@ -1608,6 +1608,675 @@ const AnalyticsPage = () => {
   );
 };
 
+// Streaming Page
+const StreamingPage = () => {
+  const [streams, setStreams] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [showDialog, setShowDialog] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [formData, setFormData] = useState({
+    title: "",
+    description: "",
+    destinations: [
+      { platform: "youtube", stream_key: "", enabled: true },
+      { platform: "twitch", stream_key: "", enabled: false },
+      { platform: "facebook", stream_key: "", enabled: false }
+    ]
+  });
+
+  const loadStreams = useCallback(async () => {
+    try {
+      const res = await api.getStreams();
+      setStreams(res.data);
+    } catch (error) {
+      toast.error("Failed to load streams");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadStreams();
+  }, [loadStreams]);
+
+  const handleCreate = async () => {
+    if (!formData.title) {
+      toast.error("Please enter a title");
+      return;
+    }
+
+    setCreating(true);
+    try {
+      const enabledDestinations = formData.destinations.filter(d => d.enabled && d.stream_key);
+      await api.createStream({
+        title: formData.title,
+        description: formData.description,
+        destinations: enabledDestinations
+      });
+      toast.success("Stream created!");
+      setShowDialog(false);
+      setFormData({
+        title: "",
+        description: "",
+        destinations: [
+          { platform: "youtube", stream_key: "", enabled: true },
+          { platform: "twitch", stream_key: "", enabled: false },
+          { platform: "facebook", stream_key: "", enabled: false }
+        ]
+      });
+      loadStreams();
+    } catch (error) {
+      toast.error("Failed to create stream");
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const handleStartStream = async (streamId) => {
+    try {
+      await api.startStream(streamId);
+      toast.success("Stream starting...");
+      setTimeout(loadStreams, 3000);
+    } catch (error) {
+      toast.error("Failed to start stream");
+    }
+  };
+
+  const handleStopStream = async (streamId) => {
+    try {
+      await api.stopStream(streamId);
+      toast.success("Stream ended");
+      loadStreams();
+    } catch (error) {
+      toast.error("Failed to stop stream");
+    }
+  };
+
+  const handleDeleteStream = async (streamId) => {
+    if (!window.confirm("Delete this stream?")) return;
+    try {
+      await api.deleteStream(streamId);
+      toast.success("Stream deleted");
+      loadStreams();
+    } catch (error) {
+      toast.error("Failed to delete stream");
+    }
+  };
+
+  const updateDestination = (index, field, value) => {
+    const newDests = [...formData.destinations];
+    newDests[index] = { ...newDests[index], [field]: value };
+    setFormData({ ...formData, destinations: newDests });
+  };
+
+  const getPlatformIcon = (platform) => {
+    switch (platform) {
+      case "youtube": return <Youtube className="w-4 h-4 text-red-500" />;
+      case "twitch": return <Tv className="w-4 h-4 text-purple-500" />;
+      case "facebook": return <Globe className="w-4 h-4 text-blue-500" />;
+      default: return <Video className="w-4 h-4" />;
+    }
+  };
+
+  const getStatusBadge = (status) => {
+    switch (status) {
+      case "live": return <Badge className="bg-red-500 animate-pulse">● LIVE</Badge>;
+      case "connecting": return <Badge variant="secondary">Connecting...</Badge>;
+      case "ended": return <Badge variant="outline">Ended</Badge>;
+      default: return <Badge variant="secondary">{status}</Badge>;
+    }
+  };
+
+  return (
+    <div className="space-y-6" data-testid="streaming-page">
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-3xl font-bold text-slate-900 dark:text-white">Multi-Platform Streaming</h1>
+          <p className="text-slate-500 dark:text-slate-400 mt-1">Stream to multiple platforms simultaneously</p>
+        </div>
+        <Dialog open={showDialog} onOpenChange={setShowDialog}>
+          <DialogTrigger asChild>
+            <Button className="gap-2" data-testid="create-stream-btn">
+              <Video className="w-4 h-4" />
+              New Stream
+            </Button>
+          </DialogTrigger>
+          <DialogContent className="sm:max-w-[600px]">
+            <DialogHeader>
+              <DialogTitle>Create Stream</DialogTitle>
+              <DialogDescription>
+                Set up a multi-platform live stream
+              </DialogDescription>
+            </DialogHeader>
+            <div className="space-y-4 py-4">
+              <div className="space-y-2">
+                <Label>Stream Title</Label>
+                <Input
+                  placeholder="e.g., Weekly Tech Talk"
+                  value={formData.title}
+                  onChange={(e) => setFormData({ ...formData, title: e.target.value })}
+                  data-testid="stream-title-input"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label>Description</Label>
+                <Textarea
+                  placeholder="What's this stream about?"
+                  value={formData.description}
+                  onChange={(e) => setFormData({ ...formData, description: e.target.value })}
+                  data-testid="stream-description-input"
+                />
+              </div>
+              <Separator />
+              <div className="space-y-4">
+                <Label>Streaming Destinations</Label>
+                {formData.destinations.map((dest, idx) => (
+                  <div key={idx} className="flex items-center gap-4 p-3 rounded-lg bg-slate-50 dark:bg-slate-800">
+                    <div className="flex items-center gap-2">
+                      {getPlatformIcon(dest.platform)}
+                      <span className="font-medium capitalize">{dest.platform}</span>
+                    </div>
+                    <div className="flex-1">
+                      <Input
+                        placeholder="Stream Key"
+                        type="password"
+                        value={dest.stream_key}
+                        onChange={(e) => updateDestination(idx, "stream_key", e.target.value)}
+                        disabled={!dest.enabled}
+                      />
+                    </div>
+                    <Switch
+                      checked={dest.enabled}
+                      onCheckedChange={(checked) => updateDestination(idx, "enabled", checked)}
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setShowDialog(false)}>Cancel</Button>
+              <Button onClick={handleCreate} disabled={creating} data-testid="submit-stream-btn">
+                {creating ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Video className="w-4 h-4 mr-2" />}
+                Create Stream
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      </div>
+
+      {loading ? (
+        <div className="flex items-center justify-center h-64">
+          <Loader2 className="w-8 h-8 animate-spin text-violet-500" />
+        </div>
+      ) : streams.length === 0 ? (
+        <Card>
+          <CardContent className="flex flex-col items-center justify-center py-12">
+            <Video className="w-12 h-12 text-slate-300 mb-4" />
+            <p className="text-slate-500">No streams yet</p>
+            <p className="text-sm text-slate-400">Create your first multi-platform stream</p>
+          </CardContent>
+        </Card>
+      ) : (
+        <div className="grid gap-4">
+          {streams.map((stream) => (
+            <Card key={stream.id} className={stream.status === "live" ? "border-red-500 border-2" : ""} data-testid={`stream-card-${stream.id}`}>
+              <CardContent className="p-6">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-4">
+                    <div className={`w-12 h-12 rounded-full flex items-center justify-center ${stream.status === "live" ? "bg-red-100 dark:bg-red-900" : "bg-slate-100 dark:bg-slate-800"}`}>
+                      {stream.status === "live" ? (
+                        <Circle className="w-6 h-6 text-red-500 fill-red-500 animate-pulse" />
+                      ) : (
+                        <Video className="w-6 h-6 text-slate-500" />
+                      )}
+                    </div>
+                    <div>
+                      <h3 className="font-semibold text-lg">{stream.title}</h3>
+                      <p className="text-sm text-slate-500">{stream.description || "No description"}</p>
+                      <div className="flex items-center gap-2 mt-2">
+                        {stream.destinations?.map((dest, idx) => (
+                          <span key={idx} className="flex items-center gap-1 text-xs">
+                            {getPlatformIcon(dest.platform)}
+                          </span>
+                        ))}
+                        {stream.status === "live" && (
+                          <span className="text-sm text-slate-500 ml-2">
+                            👁 {stream.total_viewers || 0} viewers
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    {getStatusBadge(stream.status)}
+                    {stream.status === "idle" && (
+                      <Button onClick={() => handleStartStream(stream.id)} className="gap-2" data-testid={`start-stream-${stream.id}`}>
+                        <Play className="w-4 h-4" />
+                        Go Live
+                      </Button>
+                    )}
+                    {stream.status === "live" && (
+                      <Button variant="destructive" onClick={() => handleStopStream(stream.id)} className="gap-2" data-testid={`stop-stream-${stream.id}`}>
+                        <StopCircle className="w-4 h-4" />
+                        End Stream
+                      </Button>
+                    )}
+                    {stream.status !== "live" && (
+                      <Button variant="outline" size="sm" onClick={() => handleDeleteStream(stream.id)} data-testid={`delete-stream-${stream.id}`}>
+                        <Trash2 className="w-4 h-4" />
+                      </Button>
+                    )}
+                  </div>
+                </div>
+                {stream.status === "live" && (
+                  <div className="mt-4 p-3 rounded-lg bg-red-50 dark:bg-red-900/20">
+                    <div className="flex items-center justify-between text-sm">
+                      <span>Duration: {Math.floor((Date.now() - new Date(stream.started_at).getTime()) / 60000)} min</span>
+                      <span>Peak Viewers: {stream.peak_viewers || 0}</span>
+                    </div>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};
+
+// Deployments Page
+const DeploymentsPage = () => {
+  const [deployments, setDeployments] = useState([]);
+  const [systemHealth, setSystemHealth] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [showDialog, setShowDialog] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [selectedDeployment, setSelectedDeployment] = useState(null);
+  const [logs, setLogs] = useState([]);
+  const [formData, setFormData] = useState({
+    name: "",
+    version: "1.0.0",
+    environment: "development",
+    replicas: 1,
+    cpu_limit: "500m",
+    memory_limit: "512Mi"
+  });
+
+  const loadData = useCallback(async () => {
+    try {
+      const [deploymentsRes, healthRes] = await Promise.all([
+        api.getDeployments(),
+        api.getSystemHealth()
+      ]);
+      setDeployments(deploymentsRes.data);
+      setSystemHealth(healthRes.data);
+    } catch (error) {
+      toast.error("Failed to load deployments");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadData();
+    const interval = setInterval(loadData, 10000); // Auto-refresh every 10s
+    return () => clearInterval(interval);
+  }, [loadData]);
+
+  const handleCreate = async () => {
+    if (!formData.name || !formData.version) {
+      toast.error("Please fill in required fields");
+      return;
+    }
+
+    setCreating(true);
+    try {
+      await api.createDeployment(formData);
+      toast.success("Deployment started!");
+      setShowDialog(false);
+      setFormData({
+        name: "",
+        version: "1.0.0",
+        environment: "development",
+        replicas: 1,
+        cpu_limit: "500m",
+        memory_limit: "512Mi"
+      });
+      setTimeout(loadData, 2000);
+    } catch (error) {
+      toast.error("Failed to create deployment");
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const handleAction = async (deploymentId, action, replicas = null) => {
+    try {
+      await api.deploymentAction(deploymentId, { action, replicas });
+      toast.success(`Action '${action}' executed`);
+      setTimeout(loadData, 1000);
+    } catch (error) {
+      toast.error(`Failed to ${action} deployment`);
+    }
+  };
+
+  const viewLogs = async (deployment) => {
+    setSelectedDeployment(deployment);
+    try {
+      const res = await api.getDeploymentLogs(deployment.id);
+      setLogs(res.data.logs || []);
+    } catch (error) {
+      setLogs(["Failed to load logs"]);
+    }
+  };
+
+  const getStatusBadge = (status) => {
+    const styles = {
+      running: "bg-emerald-500",
+      building: "bg-yellow-500",
+      deploying: "bg-blue-500",
+      stopped: "bg-slate-500",
+      failed: "bg-red-500",
+      rolling_back: "bg-orange-500",
+      pending: "bg-slate-400"
+    };
+    return <Badge className={styles[status] || "bg-slate-500"}>{status}</Badge>;
+  };
+
+  const getEnvBadge = (env) => {
+    const styles = {
+      production: "bg-red-100 text-red-700 border-red-200",
+      staging: "bg-yellow-100 text-yellow-700 border-yellow-200",
+      development: "bg-blue-100 text-blue-700 border-blue-200"
+    };
+    return <Badge variant="outline" className={styles[env]}>{env}</Badge>;
+  };
+
+  return (
+    <div className="space-y-6" data-testid="deployments-page">
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-3xl font-bold text-slate-900 dark:text-white">Deployments</h1>
+          <p className="text-slate-500 dark:text-slate-400 mt-1">Monitor and manage your infrastructure</p>
+        </div>
+        <Dialog open={showDialog} onOpenChange={setShowDialog}>
+          <DialogTrigger asChild>
+            <Button className="gap-2" data-testid="create-deployment-btn">
+              <Plus className="w-4 h-4" />
+              New Deployment
+            </Button>
+          </DialogTrigger>
+          <DialogContent className="sm:max-w-[500px]">
+            <DialogHeader>
+              <DialogTitle>Create Deployment</DialogTitle>
+              <DialogDescription>
+                Deploy a new service to your infrastructure
+              </DialogDescription>
+            </DialogHeader>
+            <div className="space-y-4 py-4">
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label>Service Name</Label>
+                  <Input
+                    placeholder="e.g., api-server"
+                    value={formData.name}
+                    onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                    data-testid="deployment-name-input"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label>Version</Label>
+                  <Input
+                    placeholder="e.g., 1.0.0"
+                    value={formData.version}
+                    onChange={(e) => setFormData({ ...formData, version: e.target.value })}
+                    data-testid="deployment-version-input"
+                  />
+                </div>
+              </div>
+              <div className="space-y-2">
+                <Label>Environment</Label>
+                <Select value={formData.environment} onValueChange={(v) => setFormData({ ...formData, environment: v })}>
+                  <SelectTrigger data-testid="deployment-env-select">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="development">Development</SelectItem>
+                    <SelectItem value="staging">Staging</SelectItem>
+                    <SelectItem value="production">Production</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="grid grid-cols-3 gap-4">
+                <div className="space-y-2">
+                  <Label>Replicas</Label>
+                  <Input
+                    type="number"
+                    min="1"
+                    max="10"
+                    value={formData.replicas}
+                    onChange={(e) => setFormData({ ...formData, replicas: parseInt(e.target.value) })}
+                    data-testid="deployment-replicas-input"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label>CPU Limit</Label>
+                  <Select value={formData.cpu_limit} onValueChange={(v) => setFormData({ ...formData, cpu_limit: v })}>
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="250m">250m</SelectItem>
+                      <SelectItem value="500m">500m</SelectItem>
+                      <SelectItem value="1000m">1 CPU</SelectItem>
+                      <SelectItem value="2000m">2 CPU</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-2">
+                  <Label>Memory</Label>
+                  <Select value={formData.memory_limit} onValueChange={(v) => setFormData({ ...formData, memory_limit: v })}>
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="256Mi">256 MB</SelectItem>
+                      <SelectItem value="512Mi">512 MB</SelectItem>
+                      <SelectItem value="1Gi">1 GB</SelectItem>
+                      <SelectItem value="2Gi">2 GB</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+            </div>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setShowDialog(false)}>Cancel</Button>
+              <Button onClick={handleCreate} disabled={creating} data-testid="submit-deployment-btn">
+                {creating ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Server className="w-4 h-4 mr-2" />}
+                Deploy
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      </div>
+
+      {/* System Health Overview */}
+      {systemHealth && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Activity className="w-5 h-5 text-emerald-500" />
+              System Health
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+              <div className="text-center p-4 rounded-lg bg-slate-50 dark:bg-slate-800">
+                <div className={`w-3 h-3 rounded-full mx-auto mb-2 ${systemHealth.status === "healthy" ? "bg-emerald-500" : "bg-yellow-500"}`} />
+                <p className="text-sm font-medium capitalize">{systemHealth.status}</p>
+                <p className="text-xs text-slate-500">Overall Status</p>
+              </div>
+              <div className="text-center p-4 rounded-lg bg-slate-50 dark:bg-slate-800">
+                <p className="text-2xl font-bold text-emerald-500">{systemHealth.services?.healthy || 0}</p>
+                <p className="text-xs text-slate-500">Healthy Services</p>
+              </div>
+              <div className="text-center p-4 rounded-lg bg-slate-50 dark:bg-slate-800">
+                <p className="text-2xl font-bold text-blue-500">{systemHealth.deployments?.running || 0}</p>
+                <p className="text-xs text-slate-500">Running Deployments</p>
+              </div>
+              <div className="text-center p-4 rounded-lg bg-slate-50 dark:bg-slate-800">
+                <p className="text-2xl font-bold text-violet-500">{systemHealth.streams?.live || 0}</p>
+                <p className="text-xs text-slate-500">Live Streams</p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {loading ? (
+        <div className="flex items-center justify-center h-64">
+          <Loader2 className="w-8 h-8 animate-spin text-violet-500" />
+        </div>
+      ) : deployments.length === 0 ? (
+        <Card>
+          <CardContent className="flex flex-col items-center justify-center py-12">
+            <Server className="w-12 h-12 text-slate-300 mb-4" />
+            <p className="text-slate-500">No deployments yet</p>
+            <p className="text-sm text-slate-400">Create your first deployment</p>
+          </CardContent>
+        </Card>
+      ) : (
+        <div className="grid gap-4">
+          {deployments.map((deployment) => (
+            <Card key={deployment.id} data-testid={`deployment-card-${deployment.id}`}>
+              <CardContent className="p-6">
+                <div className="flex items-start justify-between">
+                  <div className="flex items-start gap-4">
+                    <div className={`w-12 h-12 rounded-lg flex items-center justify-center ${
+                      deployment.status === "running" ? "bg-emerald-100 dark:bg-emerald-900" : 
+                      deployment.status === "failed" ? "bg-red-100 dark:bg-red-900" : 
+                      "bg-slate-100 dark:bg-slate-800"
+                    }`}>
+                      <Server className={`w-6 h-6 ${
+                        deployment.status === "running" ? "text-emerald-500" :
+                        deployment.status === "failed" ? "text-red-500" :
+                        "text-slate-500"
+                      }`} />
+                    </div>
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <h3 className="font-semibold text-lg">{deployment.name}</h3>
+                        <span className="text-sm text-slate-500">v{deployment.version}</span>
+                      </div>
+                      <div className="flex items-center gap-2 mt-1">
+                        {getStatusBadge(deployment.status)}
+                        {getEnvBadge(deployment.environment)}
+                      </div>
+                      <div className="flex items-center gap-4 mt-3 text-sm text-slate-500">
+                        <span className="flex items-center gap-1">
+                          <Cpu className="w-4 h-4" />
+                          {deployment.cpu_limit}
+                        </span>
+                        <span className="flex items-center gap-1">
+                          <HardDrive className="w-4 h-4" />
+                          {deployment.memory_limit}
+                        </span>
+                        <span className="flex items-center gap-1">
+                          <Server className="w-4 h-4" />
+                          {deployment.replicas}/{deployment.target_replicas} replicas
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {deployment.status === "running" && (
+                      <>
+                        <Button variant="outline" size="sm" onClick={() => handleAction(deployment.id, "scale", deployment.replicas + 1)} data-testid={`scale-up-${deployment.id}`}>
+                          <ArrowUpDown className="w-4 h-4 mr-1" />
+                          Scale
+                        </Button>
+                        <Button variant="outline" size="sm" onClick={() => handleAction(deployment.id, "restart")} data-testid={`restart-${deployment.id}`}>
+                          <RefreshCw className="w-4 h-4 mr-1" />
+                          Restart
+                        </Button>
+                        <Button variant="outline" size="sm" onClick={() => handleAction(deployment.id, "stop")} data-testid={`stop-${deployment.id}`}>
+                          <Square className="w-4 h-4 mr-1" />
+                          Stop
+                        </Button>
+                      </>
+                    )}
+                    {deployment.status === "stopped" && (
+                      <Button variant="outline" size="sm" onClick={() => handleAction(deployment.id, "start")} data-testid={`start-${deployment.id}`}>
+                        <Play className="w-4 h-4 mr-1" />
+                        Start
+                      </Button>
+                    )}
+                    {deployment.status === "failed" && (
+                      <Button variant="outline" size="sm" onClick={() => handleAction(deployment.id, "rollback")} data-testid={`rollback-${deployment.id}`}>
+                        <RotateCcw className="w-4 h-4 mr-1" />
+                        Rollback
+                      </Button>
+                    )}
+                    <Button variant="outline" size="sm" onClick={() => viewLogs(deployment)} data-testid={`logs-${deployment.id}`}>
+                      <Terminal className="w-4 h-4" />
+                    </Button>
+                  </div>
+                </div>
+
+                {/* Service Health */}
+                {deployment.services && deployment.services.length > 0 && (
+                  <div className="mt-4 p-4 rounded-lg bg-slate-50 dark:bg-slate-800">
+                    <p className="text-sm font-medium mb-3">Services</p>
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                      {deployment.services.map((service, idx) => (
+                        <div key={idx} className="flex items-center justify-between p-2 rounded bg-white dark:bg-slate-700">
+                          <div className="flex items-center gap-2">
+                            <div className={`w-2 h-2 rounded-full ${
+                              service.status === "healthy" ? "bg-emerald-500" :
+                              service.status === "degraded" ? "bg-yellow-500" :
+                              "bg-red-500"
+                            }`} />
+                            <span className="text-sm">{service.name}</span>
+                          </div>
+                          <div className="text-xs text-slate-500">
+                            CPU: {service.cpu_usage?.toFixed(1)}%
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      )}
+
+      {/* Logs Dialog */}
+      <Dialog open={!!selectedDeployment} onOpenChange={() => setSelectedDeployment(null)}>
+        <DialogContent className="sm:max-w-[700px]">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Terminal className="w-5 h-5" />
+              {selectedDeployment?.name} Logs
+            </DialogTitle>
+          </DialogHeader>
+          <ScrollArea className="h-[400px] mt-4">
+            <div className="font-mono text-sm bg-slate-900 text-slate-100 p-4 rounded-lg">
+              {logs.map((log, idx) => (
+                <div key={idx} className="py-1 border-b border-slate-800 last:border-0">
+                  {log}
+                </div>
+              ))}
+            </div>
+          </ScrollArea>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+};
+
 // Main App Component
 function App() {
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
