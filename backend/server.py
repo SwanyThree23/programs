@@ -224,15 +224,17 @@ manager = ConnectionManager()
 async def call_claude_api(prompt: str, system_prompt: str = "", model: str = "claude-3-5-sonnet-20241022") -> str:
     """Call Claude API using Emergent LLM Key via emergentintegrations"""
     try:
-        full_prompt = prompt
-        if system_prompt:
-            full_prompt = f"System: {system_prompt}\n\nUser: {prompt}"
+        session_id = str(uuid.uuid4())
+        system_msg = system_prompt if system_prompt else "You are a helpful AI assistant for T-Smooth Productions, specializing in content creation, podcasts, and workflow automation."
         
-        response = await anthropic_client.chat(
-            prompt=full_prompt,
-            model=model,
-            max_tokens=4096
-        )
+        chat = LlmChat(
+            api_key=EMERGENT_LLM_KEY,
+            session_id=session_id,
+            system_message=system_msg
+        ).with_model("anthropic", model)
+        
+        user_message = UserMessage(text=prompt)
+        response = await chat.send_message(user_message)
         return response
     except Exception as e:
         logger.error(f"Error calling Claude API: {e}")
