@@ -225,30 +225,18 @@ manager = ConnectionManager()
 # ==================== AI SERVICE ====================
 
 async def call_claude_api(prompt: str, system_prompt: str = "", model: str = "claude-3-5-sonnet-20241022") -> str:
-    """Call Claude API using Emergent LLM Key"""
+    """Call Claude API using Emergent LLM Key via emergentintegrations"""
     try:
-        async with httpx.AsyncClient(timeout=60.0) as client:
-            response = await client.post(
-                "https://api.anthropic.com/v1/messages",
-                headers={
-                    "x-api-key": EMERGENT_LLM_KEY,
-                    "anthropic-version": "2023-06-01",
-                    "content-type": "application/json"
-                },
-                json={
-                    "model": model,
-                    "max_tokens": 4096,
-                    "system": system_prompt if system_prompt else "You are a helpful AI assistant for T-Smooth Productions, specializing in content creation, podcasts, and workflow automation.",
-                    "messages": [{"role": "user", "content": prompt}]
-                }
-            )
-            
-            if response.status_code == 200:
-                data = response.json()
-                return data["content"][0]["text"]
-            else:
-                logger.error(f"Claude API error: {response.status_code} - {response.text}")
-                return f"Error: {response.status_code}"
+        full_prompt = prompt
+        if system_prompt:
+            full_prompt = f"System: {system_prompt}\n\nUser: {prompt}"
+        
+        response = await anthropic_client.chat(
+            prompt=full_prompt,
+            model=model,
+            max_tokens=4096
+        )
+        return response
     except Exception as e:
         logger.error(f"Error calling Claude API: {e}")
         return f"Error: {str(e)}"
