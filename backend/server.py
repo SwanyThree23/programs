@@ -1359,6 +1359,11 @@ async def startup_event():
     await db.podcasts.create_index("id", unique=True)
     await db.conversations.create_index([("chatbot_id", 1), ("session_id", 1)])
     await db.analytics_events.create_index("timestamp")
+    await db.streams.create_index("id", unique=True)
+    await db.streams.create_index("status")
+    await db.deployments.create_index("id", unique=True)
+    await db.deployments.create_index("status")
+    await db.deployments.create_index("environment")
     
     logger.info("Database indexes created successfully")
 
