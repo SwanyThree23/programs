@@ -186,9 +186,126 @@ class AnalyticsStats(BaseModel):
     total_chatbots: int
     total_podcasts: int
     total_conversations: int
+    total_streams: int
+    total_deployments: int
     workflows_completed: int
     workflows_failed: int
     recent_activity: List[Dict[str, Any]]
+
+# ==================== STREAMING MODELS ====================
+
+class StreamPlatform(str, Enum):
+    YOUTUBE = "youtube"
+    TWITCH = "twitch"
+    FACEBOOK = "facebook"
+    TIKTOK = "tiktok"
+    INSTAGRAM = "instagram"
+    LINKEDIN = "linkedin"
+    CUSTOM_RTMP = "custom_rtmp"
+
+class StreamStatus(str, Enum):
+    IDLE = "idle"
+    CONNECTING = "connecting"
+    LIVE = "live"
+    ENDING = "ending"
+    ENDED = "ended"
+    ERROR = "error"
+
+class StreamDestination(BaseModel):
+    platform: StreamPlatform
+    stream_key: Optional[str] = None
+    rtmp_url: Optional[str] = None
+    enabled: bool = True
+    status: StreamStatus = StreamStatus.IDLE
+    viewers: int = 0
+    started_at: Optional[datetime] = None
+
+class Stream(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    title: str
+    description: Optional[str] = ""
+    destinations: List[StreamDestination] = []
+    status: StreamStatus = StreamStatus.IDLE
+    total_viewers: int = 0
+    peak_viewers: int = 0
+    duration_seconds: int = 0
+    thumbnail_url: Optional[str] = None
+    scheduled_at: Optional[datetime] = None
+    started_at: Optional[datetime] = None
+    ended_at: Optional[datetime] = None
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+class StreamCreate(BaseModel):
+    title: str
+    description: Optional[str] = ""
+    destinations: List[Dict[str, Any]] = []
+    scheduled_at: Optional[datetime] = None
+
+class StreamUpdate(BaseModel):
+    title: Optional[str] = None
+    description: Optional[str] = None
+    destinations: Optional[List[Dict[str, Any]]] = None
+    status: Optional[StreamStatus] = None
+
+# ==================== DEPLOYMENT MODELS ====================
+
+class DeploymentStatus(str, Enum):
+    PENDING = "pending"
+    BUILDING = "building"
+    DEPLOYING = "deploying"
+    RUNNING = "running"
+    STOPPED = "stopped"
+    FAILED = "failed"
+    ROLLING_BACK = "rolling_back"
+
+class DeploymentEnvironment(str, Enum):
+    DEVELOPMENT = "development"
+    STAGING = "staging"
+    PRODUCTION = "production"
+
+class ServiceHealth(BaseModel):
+    name: str
+    status: str  # healthy, degraded, unhealthy
+    cpu_usage: float = 0.0
+    memory_usage: float = 0.0
+    response_time_ms: int = 0
+    uptime_seconds: int = 0
+    last_check: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+class Deployment(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    name: str
+    version: str
+    environment: DeploymentEnvironment = DeploymentEnvironment.DEVELOPMENT
+    status: DeploymentStatus = DeploymentStatus.PENDING
+    services: List[ServiceHealth] = []
+    replicas: int = 1
+    target_replicas: int = 1
+    cpu_limit: str = "500m"
+    memory_limit: str = "512Mi"
+    image: Optional[str] = None
+    commit_sha: Optional[str] = None
+    deployed_by: Optional[str] = None
+    logs: List[str] = []
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    started_at: Optional[datetime] = None
+    completed_at: Optional[datetime] = None
+
+class DeploymentCreate(BaseModel):
+    name: str
+    version: str
+    environment: DeploymentEnvironment = DeploymentEnvironment.DEVELOPMENT
+    replicas: int = 1
+    cpu_limit: str = "500m"
+    memory_limit: str = "512Mi"
+    image: Optional[str] = None
+
+class DeploymentAction(BaseModel):
+    action: str  # start, stop, restart, scale, rollback
+    replicas: Optional[int] = None
+    target_version: Optional[str] = None
 
 # ==================== WEBSOCKET MANAGER ====================
 
