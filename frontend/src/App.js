@@ -1624,6 +1624,8 @@ function App() {
               <Route path="/workflows" element={<WorkflowsPage />} />
               <Route path="/chatbots" element={<ChatbotsPage />} />
               <Route path="/podcasts" element={<PodcastsPage />} />
+              <Route path="/streaming" element={<StreamingPage />} />
+              <Route path="/deployments" element={<DeploymentsPage />} />
               <Route path="/projects" element={<ProjectsPage />} />
               <Route path="/analytics" element={<AnalyticsPage />} />
             </Routes>
