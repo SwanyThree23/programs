@@ -849,6 +849,8 @@ async def get_analytics_stats():
         total_chatbots=total_chatbots,
         total_podcasts=total_podcasts,
         total_conversations=total_conversations,
+        total_streams=await db.streams.count_documents({}),
+        total_deployments=await db.deployments.count_documents({}),
         workflows_completed=workflows_completed,
         workflows_failed=workflows_failed,
         recent_activity=recent_events
