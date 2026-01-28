@@ -1,0 +1,4 @@
+/* Minimal styles to keep layout tidy */
+html,body,#root{height:100%;}
+body{margin:0;font-family:Inter, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial}
+.bg-gradient-to-br{background:linear-gradient(135deg,var(--from,#3b82f6),var(--to,#8b5cf6));}

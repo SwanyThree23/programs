@@ -1,0 +1,11 @@
+version: '3.8'
+services:
+  server:
+    build: ./server
+    ports:
+      - "4001:4001"
+    volumes:
+      - ./server/data.db:/app/data.db
+    environment:
+      - NODE_ENV=production
+      - JWT_SECRET=change_me_in_prod
