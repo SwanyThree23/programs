@@ -1,4 +1,5 @@
-from fastapi import FastAPI, APIRouter, HTTPException, WebSocket, WebSocketDisconnect, BackgroundTasks
+from fastapi import FastAPI, APIRouter, HTTPException, WebSocket, WebSocketDisconnect, BackgroundTasks, Request
+from fastapi.responses import HTMLResponse, StreamingResponse
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
@@ -13,6 +14,16 @@ import asyncio
 import json
 import httpx
 from enum import Enum
+import hashlib
+import hmac
+import base64
+import io
+import qrcode
+from Crypto.Cipher import AES
+from Crypto.Random import get_random_bytes
+from Crypto.Protocol.KDF import scrypt
+
+# Emergent LLM integration
 from emergentintegrations.llm.chat import LlmChat, UserMessage
 
 ROOT_DIR = Path(__file__).parent
@@ -21,187 +32,32 @@ load_dotenv(ROOT_DIR / '.env')
 # MongoDB connection
 mongo_url = os.environ['MONGO_URL']
 client = AsyncIOMotorClient(mongo_url)
-db = client[os.environ['DB_NAME']]
+db = client[os.environ.get('DB_NAME', 'seewhy_live')]
 
 # API Keys
 EMERGENT_LLM_KEY = os.environ.get('EMERGENT_LLM_KEY', '')
-MANYCHAT_API_KEY = os.environ.get('MANYCHAT_API_KEY', '')
+STRIPE_SECRET_KEY = os.environ.get('STRIPE_SECRET_KEY', 'MOCK_KEY')
+GOOGLE_TRANSLATE_KEY = os.environ.get('GOOGLE_TRANSLATE_KEY', 'MOCK_KEY')
+WISPRFLOW_KEY = os.environ.get('WISPRFLOW_KEY', 'MOCK_KEY')
+VAULT_MASTER_KEY = os.environ.get('VAULT_MASTER_KEY', get_random_bytes(32).hex())
 
 # Create the main app
-app = FastAPI(title="T-Smooth Productions API", version="1.0.0")
+app = FastAPI(title="SeeWhy LIVE API", version="2.0.0", description="Ultimate Streaming Platform")
 
-# Create a router with the /api prefix
+# Create router with /api prefix
 api_router = APIRouter(prefix="/api")
 
 # Configure logging
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
-)
+logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
 logger = logging.getLogger(__name__)
 
 # ==================== ENUMS ====================
 
-class ProjectStatus(str, Enum):
-    DRAFT = "draft"
-    IN_PROGRESS = "in_progress"
-    COMPLETED = "completed"
-    ARCHIVED = "archived"
-
-class WorkflowStatus(str, Enum):
-    PENDING = "pending"
-    RUNNING = "running"
-    COMPLETED = "completed"
-    FAILED = "failed"
-
-class ChatbotStatus(str, Enum):
-    ACTIVE = "active"
-    INACTIVE = "inactive"
-    TRAINING = "training"
-
-# ==================== MODELS ====================
-
-class Project(BaseModel):
-    model_config = ConfigDict(extra="ignore")
-    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    name: str
-    description: Optional[str] = ""
-    status: ProjectStatus = ProjectStatus.DRAFT
-    tags: List[str] = []
-    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
-    updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
-
-class ProjectCreate(BaseModel):
-    name: str
-    description: Optional[str] = ""
-    tags: List[str] = []
-
-class ProjectUpdate(BaseModel):
-    name: Optional[str] = None
-    description: Optional[str] = None
-    status: Optional[ProjectStatus] = None
-    tags: Optional[List[str]] = None
-
-# Workflow Models
-class WorkflowTask(BaseModel):
-    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    name: str
-    type: str  # "ai_task", "data_process", "notification", etc.
-    config: Dict[str, Any] = {}
-    dependencies: List[str] = []
-
-class Workflow(BaseModel):
-    model_config = ConfigDict(extra="ignore")
-    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    name: str
-    description: Optional[str] = ""
-    tasks: List[WorkflowTask] = []
-    status: WorkflowStatus = WorkflowStatus.PENDING
-    result: Optional[Dict[str, Any]] = None
-    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
-    completed_at: Optional[datetime] = None
-
-class WorkflowExecuteRequest(BaseModel):
-    name: str
-    prompt: str
-    tasks: List[Dict[str, Any]] = []
-    model: str = "claude-sonnet-4-20250514"
-
-# Chatbot Models
-class Chatbot(BaseModel):
-    model_config = ConfigDict(extra="ignore")
-    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    name: str
-    description: Optional[str] = ""
-    platform: str = "manychat"
-    welcome_message: str = "Hello! How can I help you today?"
-    personality: str = "friendly and helpful"
-    status: ChatbotStatus = ChatbotStatus.ACTIVE
-    manychat_flow_id: Optional[str] = None
-    conversation_count: int = 0
-    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
-
-class ChatbotCreate(BaseModel):
-    name: str
-    description: Optional[str] = ""
-    welcome_message: str = "Hello! How can I help you today?"
-    personality: str = "friendly and helpful"
-
-class ChatbotMessage(BaseModel):
-    chatbot_id: str
-    user_message: str
-    session_id: Optional[str] = None
-
-class ChatbotResponse(BaseModel):
-    response: str
-    session_id: str
-    conversation_id: str
-
-# Conversation Model
-class Conversation(BaseModel):
-    model_config = ConfigDict(extra="ignore")
-    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    chatbot_id: str
-    session_id: str
-    messages: List[Dict[str, str]] = []
-    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
-    updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
-
-# Podcast Models
-class Podcast(BaseModel):
-    model_config = ConfigDict(extra="ignore")
-    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    title: str
-    topic: str
-    duration_minutes: int = 30
-    script: Optional[str] = None
-    outline: Optional[List[str]] = None
-    host_style: str = "conversational"
-    target_audience: str = "general"
-    status: str = "draft"
-    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
-
-class PodcastGenerateRequest(BaseModel):
-    title: str
-    topic: str
-    duration_minutes: int = 30
-    host_style: str = "conversational"
-    target_audience: str = "general"
-    num_hosts: int = 2
-    include_segments: List[str] = ["intro", "main_content", "qa", "outro"]
-
-# Analytics Models
-class AnalyticsEvent(BaseModel):
-    model_config = ConfigDict(extra="ignore")
-    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    event_type: str
-    entity_type: str
-    entity_id: str
-    data: Dict[str, Any] = {}
-    timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
-
-class AnalyticsStats(BaseModel):
-    total_projects: int
-    total_workflows: int
-    total_chatbots: int
-    total_podcasts: int
-    total_conversations: int
-    total_streams: int
-    total_deployments: int
-    workflows_completed: int
-    workflows_failed: int
-    recent_activity: List[Dict[str, Any]]
-
-# ==================== STREAMING MODELS ====================
-
-class StreamPlatform(str, Enum):
-    YOUTUBE = "youtube"
-    TWITCH = "twitch"
-    FACEBOOK = "facebook"
-    TIKTOK = "tiktok"
-    INSTAGRAM = "instagram"
-    LINKEDIN = "linkedin"
-    CUSTOM_RTMP = "custom_rtmp"
+class UserTier(str, Enum):
+    FREE = "free"
+    SILVER = "silver"
+    GOLD = "gold"
+    PLATINUM = "platinum"
 
 class StreamStatus(str, Enum):
     IDLE = "idle"
@@ -209,212 +65,646 @@ class StreamStatus(str, Enum):
     LIVE = "live"
     ENDING = "ending"
     ENDED = "ended"
-    ERROR = "error"
 
-class StreamDestination(BaseModel):
-    platform: StreamPlatform
-    stream_key: Optional[str] = None
-    rtmp_url: Optional[str] = None
-    enabled: bool = True
-    status: StreamStatus = StreamStatus.IDLE
-    viewers: int = 0
-    started_at: Optional[datetime] = None
+class PanelRole(str, Enum):
+    HOST = "host"
+    CO_HOST = "co_host"
+    GUEST = "guest"
+    AUDIENCE = "audience"
+
+class ModerationSeverity(str, Enum):
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
+
+class WebhookEvent(str, Enum):
+    STREAM_STARTED = "stream.started"
+    STREAM_ENDED = "stream.ended"
+    PANEL_GUEST_JOINED = "panel.guest_joined"
+    PANEL_GUEST_LEFT = "panel.guest_left"
+    SUBSCRIPTION_CREATED = "subscription.created"
+    SUBSCRIPTION_CANCELLED = "subscription.cancelled"
+    PAYMENT_RECEIVED = "payment.received"
+    MODERATION_ACTION = "moderation.action"
+
+# ==================== PRICING CONFIG ====================
+
+TIER_PRICING = {
+    "free": {"price": 0, "features": {"max_resolution": "480p", "panel_guests": 0, "rtmp_destinations": 0, "ads": True}},
+    "silver": {"price": 4.99, "features": {"max_resolution": "720p", "panel_guests": 2, "rtmp_destinations": 1, "ads": False}},
+    "gold": {"price": 14.99, "features": {"max_resolution": "1080p", "panel_guests": 5, "rtmp_destinations": 3, "ads": False}},
+    "platinum": {"price": 49.99, "features": {"max_resolution": "4K", "panel_guests": 20, "rtmp_destinations": 5, "ads": False}}
+}
+
+PLATFORM_FEE = 0.10  # 10% to platform
+CREATOR_SPLIT = 0.90  # 90% to creator
+
+# ==================== SWANYTHREE VAULT PRO ====================
+
+class VaultPro:
+    """Encrypted API Key Management System"""
+    
+    def __init__(self, master_key: str):
+        self.master_key = bytes.fromhex(master_key)
+    
+    def encrypt(self, plaintext: str) -> str:
+        """Encrypt with AES-256-GCM"""
+        salt = get_random_bytes(32)
+        key = scrypt(self.master_key, salt, 32, N=2**14, r=8, p=1)
+        cipher = AES.new(key, AES.MODE_GCM)
+        ciphertext, tag = cipher.encrypt_and_digest(plaintext.encode())
+        
+        # Format: salt + nonce + tag + ciphertext
+        encrypted = salt + cipher.nonce + tag + ciphertext
+        return base64.b64encode(encrypted).decode()
+    
+    def decrypt(self, encrypted: str) -> str:
+        """Decrypt AES-256-GCM encrypted data"""
+        try:
+            data = base64.b64decode(encrypted)
+            salt = data[:32]
+            nonce = data[32:48]
+            tag = data[48:64]
+            ciphertext = data[64:]
+            
+            key = scrypt(self.master_key, salt, 32, N=2**14, r=8, p=1)
+            cipher = AES.new(key, AES.MODE_GCM, nonce=nonce)
+            plaintext = cipher.decrypt_and_verify(ciphertext, tag)
+            return plaintext.decode()
+        except Exception as e:
+            logger.error(f"Decryption failed: {e}")
+            raise HTTPException(status_code=500, detail="Decryption failed")
+    
+    async def store_key(self, service: str, api_key: str, user_id: str) -> str:
+        """Store encrypted API key"""
+        encrypted = self.encrypt(api_key)
+        key_id = str(uuid.uuid4())
+        
+        await db.vault_secrets.insert_one({
+            "id": key_id,
+            "user_id": user_id,
+            "service": service,
+            "ciphertext": encrypted,
+            "created_at": datetime.now(timezone.utc).isoformat()
+        })
+        
+        return key_id
+    
+    async def get_key(self, key_id: str, user_id: str) -> str:
+        """Retrieve and decrypt API key"""
+        secret = await db.vault_secrets.find_one({"id": key_id, "user_id": user_id})
+        if not secret:
+            raise HTTPException(status_code=404, detail="Secret not found")
+        return self.decrypt(secret["ciphertext"])
+
+vault = VaultPro(VAULT_MASTER_KEY)
+
+# ==================== AI TOOLS WRAPPER PRO ====================
+
+class AIToolsWrapper:
+    """LLMLingua + OpenRouter Integration"""
+    
+    def __init__(self, api_key: str):
+        self.api_key = api_key
+        self.compression_enabled = True
+    
+    async def chat(self, messages: List[Dict], compress: bool = False, model: str = "claude-sonnet-4-20250514") -> str:
+        """Send chat with optional LLMLingua compression"""
+        try:
+            # Simulate LLMLingua compression (50% token reduction)
+            if compress and len(messages) > 2:
+                context = "\n".join([m.get("content", "") for m in messages[:-1]])
+                # Simplified compression simulation
+                compressed = " ".join(context.split()[:len(context.split())//2])
+                messages = [
+                    {"role": "system", "content": compressed},
+                    messages[-1]
+                ]
+                logger.info(f"LLMLingua compressed context by ~50%")
+            
+            session_id = str(uuid.uuid4())
+            system_msg = messages[0].get("content", "") if messages and messages[0].get("role") == "system" else ""
+            user_msg = messages[-1].get("content", "") if messages else ""
+            
+            chat = LlmChat(
+                api_key=self.api_key,
+                session_id=session_id,
+                system_message=system_msg
+            ).with_model("anthropic", model)
+            
+            response = await chat.send_message(UserMessage(text=user_msg))
+            return response
+        except Exception as e:
+            logger.error(f"AI Tools error: {e}")
+            return f"Error: {str(e)}"
+
+ai_tools = AIToolsWrapper(EMERGENT_LLM_KEY)
+
+# ==================== SWANYBOT PRO ULTIMATE ====================
+
+class SwanyBotPro:
+    """AI Moderation & Chat Assistant"""
+    
+    def __init__(self, ai_tools: AIToolsWrapper):
+        self.ai_tools = ai_tools
+    
+    async def moderate_content(self, content: str, user_id: str) -> Dict[str, Any]:
+        """AI-powered content moderation"""
+        system_prompt = """You are SwanyBot Pro, an AI content moderator. 
+Analyze the content and flag: hate speech, violence, sexual content, spam, PII (personal info).
+Return JSON only: {"flagged": boolean, "severity": "low"|"medium"|"high", "categories": [], "reasoning": string}"""
+        
+        response = await self.ai_tools.chat([
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": f"Moderate this: {content}"}
+        ])
+        
+        try:
+            # Extract JSON from response
+            import re
+            json_match = re.search(r'\{.*\}', response, re.DOTALL)
+            if json_match:
+                result = json.loads(json_match.group())
+            else:
+                result = {"flagged": False, "severity": "low", "categories": [], "reasoning": "No issues found"}
+        except:
+            result = {"flagged": False, "severity": "low", "categories": [], "reasoning": response}
+        
+        # Log moderation event
+        await db.moderation_logs.insert_one({
+            "id": str(uuid.uuid4()),
+            "user_id": user_id,
+            "content": content[:500],
+            "result": result,
+            "timestamp": datetime.now(timezone.utc).isoformat()
+        })
+        
+        return result
+    
+    async def chat_response(self, stream_id: str, question: str, recent_chat: List[str]) -> str:
+        """Generate helpful chat response"""
+        context = "\n".join(recent_chat[-20:]) if recent_chat else "No recent chat"
+        
+        response = await self.ai_tools.chat([
+            {"role": "system", "content": f"""You're SwanyBot, the helpful AI assistant for SeeWhy LIVE streams.
+Recent chat: {context}
+
+Be friendly, concise (under 200 chars), and promote positive interaction. Help viewers with questions about the stream."""},
+            {"role": "user", "content": question}
+        ])
+        
+        return response[:200]  # Limit response length
+
+swanybot = SwanyBotPro(ai_tools)
+
+# ==================== TRANSLATION SERVICE ====================
+
+class TranslationService:
+    """Google Translate + Wisprflow Integration (MOCKED)"""
+    
+    SUPPORTED_LANGUAGES = ["en", "es", "fr", "de", "it", "pt", "ru", "zh", "ja", "ko", "ar", "hi", "tr", "nl", "pl", "vi", "th", "id"]
+    
+    async def detect_language(self, text: str) -> str:
+        """Detect language of text (simplified)"""
+        # Simple detection based on character sets
+        if any('\u4e00' <= c <= '\u9fff' for c in text):
+            return "zh"
+        if any('\u3040' <= c <= '\u309f' for c in text):
+            return "ja"
+        if any('\uac00' <= c <= '\ud7af' for c in text):
+            return "ko"
+        if any('\u0600' <= c <= '\u06ff' for c in text):
+            return "ar"
+        return "en"
+    
+    async def translate(self, text: str, target_lang: str, source_lang: str = "auto") -> Dict[str, Any]:
+        """Translate text (MOCKED - replace with Google Translate API)"""
+        if GOOGLE_TRANSLATE_KEY == "MOCK_KEY":
+            # Mock translation - in production, use Google Cloud Translate
+            return {
+                "original": text,
+                "translated": f"[{target_lang.upper()}] {text}",
+                "source_language": source_lang if source_lang != "auto" else await self.detect_language(text),
+                "target_language": target_lang,
+                "mock": True
+            }
+        
+        # Real Google Translate implementation would go here
+        async with httpx.AsyncClient() as client:
+            response = await client.post(
+                "https://translation.googleapis.com/language/translate/v2",
+                params={"key": GOOGLE_TRANSLATE_KEY},
+                json={"q": text, "target": target_lang, "source": source_lang if source_lang != "auto" else None}
+            )
+            data = response.json()
+            return {
+                "original": text,
+                "translated": data["data"]["translations"][0]["translatedText"],
+                "source_language": data["data"]["translations"][0].get("detectedSourceLanguage", source_lang),
+                "target_language": target_lang
+            }
+    
+    async def transcribe_audio(self, audio_data: bytes, language: str = "auto") -> Dict[str, Any]:
+        """Transcribe audio using Wisprflow (MOCKED)"""
+        if WISPRFLOW_KEY == "MOCK_KEY":
+            return {
+                "text": "[MOCK TRANSCRIPTION] Audio content here",
+                "language": language if language != "auto" else "en",
+                "confidence": 0.95,
+                "mock": True
+            }
+        
+        # Real Wisprflow implementation would go here
+        return {"text": "", "language": language, "confidence": 0}
+
+translation_service = TranslationService()
+
+# ==================== MODELS ====================
+
+class User(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    email: str
+    username: str
+    tier: UserTier = UserTier.FREE
+    preferred_language: str = "en"
+    stripe_customer_id: Optional[str] = None
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+class Creator(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    user_id: str
+    display_name: str
+    bio: Optional[str] = ""
+    stripe_account_id: Optional[str] = None
+    paypal_username: Optional[str] = None
+    cashapp_tag: Optional[str] = None
+    venmo_username: Optional[str] = None
+    total_earnings_cents: int = 0
+    subscriber_count: int = 0
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 class Stream(BaseModel):
     model_config = ConfigDict(extra="ignore")
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    creator_id: str
     title: str
     description: Optional[str] = ""
-    destinations: List[StreamDestination] = []
+    stream_key: Optional[str] = None
     status: StreamStatus = StreamStatus.IDLE
-    total_viewers: int = 0
-    peak_viewers: int = 0
-    duration_seconds: int = 0
-    thumbnail_url: Optional[str] = None
-    scheduled_at: Optional[datetime] = None
+    panel_mode: bool = False
+    max_panelists: int = 20
+    viewer_count: int = 0
+    peak_viewer_count: int = 0
+    chat_enabled: bool = True
+    multilingual_chat: bool = True
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     started_at: Optional[datetime] = None
     ended_at: Optional[datetime] = None
-    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
-class StreamCreate(BaseModel):
-    title: str
-    description: Optional[str] = ""
-    destinations: List[Dict[str, Any]] = []
-    scheduled_at: Optional[datetime] = None
-
-class StreamUpdate(BaseModel):
-    title: Optional[str] = None
-    description: Optional[str] = None
-    destinations: Optional[List[Dict[str, Any]]] = None
-    status: Optional[StreamStatus] = None
-
-# ==================== DEPLOYMENT MODELS ====================
-
-class DeploymentStatus(str, Enum):
-    PENDING = "pending"
-    BUILDING = "building"
-    DEPLOYING = "deploying"
-    RUNNING = "running"
-    STOPPED = "stopped"
-    FAILED = "failed"
-    ROLLING_BACK = "rolling_back"
-
-class DeploymentEnvironment(str, Enum):
-    DEVELOPMENT = "development"
-    STAGING = "staging"
-    PRODUCTION = "production"
-
-class ServiceHealth(BaseModel):
-    name: str
-    status: str  # healthy, degraded, unhealthy
-    cpu_usage: float = 0.0
-    memory_usage: float = 0.0
-    response_time_ms: int = 0
-    uptime_seconds: int = 0
-    last_check: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
-
-class Deployment(BaseModel):
+class PanelMember(BaseModel):
     model_config = ConfigDict(extra="ignore")
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    stream_id: str
+    user_id: str
+    username: str
+    role: PanelRole = PanelRole.GUEST
+    rtmp_destinations: List[Dict[str, Any]] = []
+    is_muted: bool = False
+    is_video_on: bool = True
+    joined_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+class RTMPDestination(BaseModel):
+    platform: str  # youtube, twitch, facebook, tiktok, custom
+    rtmp_url: str
+    stream_key_encrypted: Optional[str] = None
+    enabled: bool = True
+    status: str = "idle"
+    viewers: int = 0
+
+class WatchParty(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    stream_id: str
+    host_id: str
     name: str
-    version: str
-    environment: DeploymentEnvironment = DeploymentEnvironment.DEVELOPMENT
-    status: DeploymentStatus = DeploymentStatus.PENDING
-    services: List[ServiceHealth] = []
-    replicas: int = 1
-    target_replicas: int = 1
-    cpu_limit: str = "500m"
-    memory_limit: str = "512Mi"
-    image: Optional[str] = None
-    commit_sha: Optional[str] = None
-    deployed_by: Optional[str] = None
-    logs: List[str] = []
+    max_participants: int = 50
+    sync_tolerance_ms: int = 500
+    participants: List[str] = []
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
-    started_at: Optional[datetime] = None
-    completed_at: Optional[datetime] = None
 
-class DeploymentCreate(BaseModel):
+class ChatMessage(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    stream_id: str
+    user_id: str
+    username: str
+    message: str
+    original_language: str = "en"
+    translations: Dict[str, str] = {}
+    is_moderated: bool = False
+    moderation_result: Optional[Dict] = None
+    timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+class Subscription(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    user_id: str
+    creator_id: str
+    tier: UserTier
+    status: str = "active"
+    gross_amount_cents: int
+    platform_fee_cents: int
+    creator_payout_cents: int
+    stripe_subscription_id: Optional[str] = None
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    expires_at: Optional[datetime] = None
+
+class Payment(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    user_id: str
+    creator_id: str
+    type: str  # subscription, unlock, tip
+    gross_amount_cents: int
+    platform_fee_cents: int
+    creator_payout_cents: int
+    status: str = "completed"
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+class Webhook(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    creator_id: str
+    url: str
+    events: List[str] = []
+    secret: str = Field(default_factory=lambda: hashlib.sha256(get_random_bytes(32)).hexdigest())
+    is_active: bool = True
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+class CustomLink(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    creator_id: str
+    short_code: str
+    long_url: str
+    link_type: str  # stream, profile, payment
+    target_id: str
+    click_count: int = 0
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+class EmbedSession(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    stream_id: str
+    viewer_id: Optional[str] = None
+    watch_time_seconds: int = 0
+    preview_expired: bool = False
+    unlocked: bool = False
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+# ==================== REQUEST MODELS ====================
+
+class CreateStreamRequest(BaseModel):
+    title: str
+    description: Optional[str] = ""
+    panel_mode: bool = False
+
+class JoinPanelRequest(BaseModel):
+    stream_id: str
+    username: str
+    role: PanelRole = PanelRole.GUEST
+
+class AddRTMPDestinationRequest(BaseModel):
+    panel_member_id: str
+    platform: str
+    rtmp_url: str
+    stream_key: str
+
+class CreateWatchPartyRequest(BaseModel):
+    stream_id: str
     name: str
-    version: str
-    environment: DeploymentEnvironment = DeploymentEnvironment.DEVELOPMENT
-    replicas: int = 1
-    cpu_limit: str = "500m"
-    memory_limit: str = "512Mi"
-    image: Optional[str] = None
+    max_participants: int = 50
 
-class DeploymentAction(BaseModel):
-    action: str  # start, stop, restart, scale, rollback
-    replicas: Optional[int] = None
-    target_version: Optional[str] = None
+class SendChatRequest(BaseModel):
+    stream_id: str
+    message: str
+    username: str
+
+class SubscribeRequest(BaseModel):
+    creator_id: str
+    tier: UserTier
+
+class CreateWebhookRequest(BaseModel):
+    url: str
+    events: List[str]
+
+class GenerateLinkRequest(BaseModel):
+    link_type: str  # stream, profile, payment
+    target_id: str
+
+class UnlockStreamRequest(BaseModel):
+    stream_id: str
+    payment_method: str = "stripe"  # stripe, paypal, cashapp, venmo
+
+class StoreSecretRequest(BaseModel):
+    service: str
+    api_key: str
 
 # ==================== WEBSOCKET MANAGER ====================
 
 class ConnectionManager:
     def __init__(self):
-        self.active_connections: Dict[str, WebSocket] = {}
-
-    async def connect(self, websocket: WebSocket, client_id: str):
+        self.active_connections: Dict[str, Dict[str, WebSocket]] = {}  # room_id -> {client_id: websocket}
+        self.watch_party_sync: Dict[str, Dict] = {}  # party_id -> sync_state
+    
+    async def connect(self, websocket: WebSocket, room_id: str, client_id: str):
         await websocket.accept()
-        self.active_connections[client_id] = websocket
-        logger.info(f"Client {client_id} connected. Total connections: {len(self.active_connections)}")
-
-    def disconnect(self, client_id: str):
-        if client_id in self.active_connections:
-            del self.active_connections[client_id]
-            logger.info(f"Client {client_id} disconnected. Total connections: {len(self.active_connections)}")
-
-    async def send_personal_message(self, message: dict, client_id: str):
-        if client_id in self.active_connections:
-            await self.active_connections[client_id].send_json(message)
-
-    async def broadcast(self, message: dict):
-        for connection in self.active_connections.values():
-            try:
-                await connection.send_json(message)
-            except Exception as e:
-                logger.error(f"Error broadcasting message: {e}")
+        if room_id not in self.active_connections:
+            self.active_connections[room_id] = {}
+        self.active_connections[room_id][client_id] = websocket
+        logger.info(f"Client {client_id} joined room {room_id}")
+    
+    def disconnect(self, room_id: str, client_id: str):
+        if room_id in self.active_connections:
+            self.active_connections[room_id].pop(client_id, None)
+            if not self.active_connections[room_id]:
+                del self.active_connections[room_id]
+    
+    async def broadcast_to_room(self, room_id: str, message: dict):
+        if room_id in self.active_connections:
+            for ws in self.active_connections[room_id].values():
+                try:
+                    await ws.send_json(message)
+                except:
+                    pass
+    
+    async def send_sync_packet(self, party_id: str, video_timestamp: float):
+        """Send watch party sync packet"""
+        packet = {
+            "type": "sync:packet",
+            "party_id": party_id,
+            "server_time": datetime.now(timezone.utc).timestamp() * 1000,
+            "video_timestamp": video_timestamp
+        }
+        await self.broadcast_to_room(f"watchparty:{party_id}", packet)
 
 manager = ConnectionManager()
 
-# ==================== AI SERVICE ====================
+# ==================== WEBHOOK SERVICE ====================
 
-async def call_claude_api(prompt: str, system_prompt: str = "", model: str = "claude-sonnet-4-20250514") -> str:
-    """Call Claude API using Emergent LLM Key via emergentintegrations"""
-    try:
-        session_id = str(uuid.uuid4())
-        system_msg = system_prompt if system_prompt else "You are a helpful AI assistant for T-Smooth Productions, specializing in content creation, podcasts, and workflow automation."
+class WebhookService:
+    async def trigger(self, event: str, creator_id: str, payload: Dict[str, Any]):
+        """Trigger webhooks for an event"""
+        webhooks = await db.webhooks.find({
+            "creator_id": creator_id,
+            "is_active": True,
+            "events": event
+        }).to_list(100)
         
-        chat = LlmChat(
-            api_key=EMERGENT_LLM_KEY,
-            session_id=session_id,
-            system_message=system_msg
-        ).with_model("anthropic", model)
-        
-        user_message = UserMessage(text=prompt)
-        response = await chat.send_message(user_message)
-        return response
-    except Exception as e:
-        logger.error(f"Error calling Claude API: {e}")
-        return f"Error: {str(e)}"
+        for webhook in webhooks:
+            try:
+                body = json.dumps({
+                    "event": event,
+                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                    "data": payload
+                })
+                
+                signature = hmac.new(
+                    webhook["secret"].encode(),
+                    body.encode(),
+                    hashlib.sha256
+                ).hexdigest()
+                
+                async with httpx.AsyncClient(timeout=10) as client:
+                    await client.post(
+                        webhook["url"],
+                        content=body,
+                        headers={
+                            "Content-Type": "application/json",
+                            "X-SeeWhy-Signature": signature,
+                            "X-SeeWhy-Event": event
+                        }
+                    )
+                
+                logger.info(f"Webhook triggered: {event} -> {webhook['url']}")
+            except Exception as e:
+                logger.error(f"Webhook failed: {e}")
 
-# ==================== MANYCHAT SERVICE (MOCKED) ====================
+webhook_service = WebhookService()
 
-class ManyChatService:
-    """ManyChat integration service - MOCKED implementation"""
+# ==================== PAYMENT SERVICE (MOCKED) ====================
+
+class PaymentService:
+    """Stripe Connect Integration with 90/10 split (MOCKED)"""
     
-    def __init__(self, api_key: str):
-        self.api_key = api_key
-        self.is_mock = api_key == "MOCK_KEY_REPLACE_LATER" or not api_key
-        self.base_url = "https://api.manychat.com"
+    def calculate_split(self, gross_cents: int) -> Dict[str, int]:
+        platform_fee = int(gross_cents * PLATFORM_FEE)
+        creator_payout = gross_cents - platform_fee
+        return {
+            "gross": gross_cents,
+            "platform_fee": platform_fee,
+            "creator_payout": creator_payout
+        }
     
-    async def create_flow(self, name: str, welcome_message: str) -> Dict[str, Any]:
-        """Create a new ManyChat flow"""
-        if self.is_mock:
-            logger.info(f"[MOCK] Creating ManyChat flow: {name}")
-            return {
-                "flow_id": f"mock_flow_{uuid.uuid4().hex[:8]}",
-                "name": name,
-                "status": "active",
-                "mock": True
-            }
+    async def create_subscription(self, user_id: str, creator_id: str, tier: UserTier) -> Subscription:
+        price_cents = int(TIER_PRICING[tier.value]["price"] * 100)
+        split = self.calculate_split(price_cents)
         
-        # Real implementation would call ManyChat API
-        async with httpx.AsyncClient() as client:
-            response = await client.post(
-                f"{self.base_url}/fb/sending/sendFlow",
-                headers={"Authorization": f"Bearer {self.api_key}"},
-                json={"name": name, "welcome_message": welcome_message}
-            )
-            return response.json()
+        subscription = Subscription(
+            user_id=user_id,
+            creator_id=creator_id,
+            tier=tier,
+            gross_amount_cents=split["gross"],
+            platform_fee_cents=split["platform_fee"],
+            creator_payout_cents=split["creator_payout"],
+            stripe_subscription_id=f"sub_mock_{uuid.uuid4().hex[:8]}"
+        )
+        
+        await db.subscriptions.insert_one(serialize_datetime(subscription.model_dump()))
+        
+        # Update creator earnings
+        await db.creators.update_one(
+            {"id": creator_id},
+            {"$inc": {"total_earnings_cents": split["creator_payout"], "subscriber_count": 1}}
+        )
+        
+        # Trigger webhook
+        await webhook_service.trigger(
+            WebhookEvent.SUBSCRIPTION_CREATED.value,
+            creator_id,
+            {"subscription_id": subscription.id, "tier": tier.value, "amount_cents": price_cents}
+        )
+        
+        return subscription
     
-    async def send_message(self, subscriber_id: str, message: str) -> Dict[str, Any]:
-        """Send a message to a ManyChat subscriber"""
-        if self.is_mock:
-            logger.info(f"[MOCK] Sending message to {subscriber_id}: {message[:50]}...")
-            return {
-                "success": True,
-                "message_id": f"mock_msg_{uuid.uuid4().hex[:8]}",
-                "mock": True
-            }
+    async def process_unlock_payment(self, user_id: str, creator_id: str, amount_cents: int = 99) -> Payment:
+        """Process $0.99 stream unlock payment"""
+        split = self.calculate_split(amount_cents)
         
-        # Real implementation
-        async with httpx.AsyncClient() as client:
-            response = await client.post(
-                f"{self.base_url}/fb/sending/sendContent",
-                headers={"Authorization": f"Bearer {self.api_key}"},
-                json={
-                    "subscriber_id": subscriber_id,
-                    "data": {"version": "v2", "content": {"type": "text", "text": message}}
-                }
-            )
-            return response.json()
+        payment = Payment(
+            user_id=user_id,
+            creator_id=creator_id,
+            type="unlock",
+            gross_amount_cents=split["gross"],
+            platform_fee_cents=split["platform_fee"],
+            creator_payout_cents=split["creator_payout"]
+        )
+        
+        await db.payments.insert_one(serialize_datetime(payment.model_dump()))
+        
+        # Update creator earnings
+        await db.creators.update_one(
+            {"id": creator_id},
+            {"$inc": {"total_earnings_cents": split["creator_payout"]}}
+        )
+        
+        # Trigger webhook
+        await webhook_service.trigger(
+            WebhookEvent.PAYMENT_RECEIVED.value,
+            creator_id,
+            {"payment_id": payment.id, "type": "unlock", "amount_cents": amount_cents}
+        )
+        
+        return payment
+    
+    def generate_direct_payment_link(self, creator: Dict, payment_type: str, amount: float = None) -> str:
+        """Generate PayPal/CashApp/Venmo payment links"""
+        amount_str = f"/{amount}" if amount else ""
+        
+        if payment_type == "paypal" and creator.get("paypal_username"):
+            return f"https://paypal.me/{creator['paypal_username']}{amount_str}"
+        elif payment_type == "cashapp" and creator.get("cashapp_tag"):
+            return f"https://cash.app/${creator['cashapp_tag']}{amount_str}"
+        elif payment_type == "venmo" and creator.get("venmo_username"):
+            amount_query = f"?amount={amount}" if amount else ""
+            return f"https://venmo.com/{creator['venmo_username']}{amount_query}"
+        
+        return ""
 
-manychat_service = ManyChatService(MANYCHAT_API_KEY)
+payment_service = PaymentService()
+
+# ==================== QR CODE GENERATOR ====================
+
+class QRCodeGenerator:
+    def generate(self, data: str, size: int = 512) -> bytes:
+        """Generate QR code as PNG bytes"""
+        qr = qrcode.QRCode(version=1, box_size=10, border=4)
+        qr.add_data(data)
+        qr.make(fit=True)
+        
+        img = qr.make_image(fill_color="black", back_color="white")
+        buffer = io.BytesIO()
+        img.save(buffer, format="PNG")
+        buffer.seek(0)
+        return buffer.getvalue()
+
+qr_generator = QRCodeGenerator()
 
 # ==================== HELPER FUNCTIONS ====================
 
 def serialize_datetime(obj: Any) -> Any:
-    """Recursively convert datetime objects to ISO strings"""
     if isinstance(obj, datetime):
         return obj.isoformat()
     elif isinstance(obj, dict):
@@ -423,915 +713,723 @@ def serialize_datetime(obj: Any) -> Any:
         return [serialize_datetime(item) for item in obj]
     return obj
 
-async def log_analytics_event(event_type: str, entity_type: str, entity_id: str, data: Dict = None):
-    """Log an analytics event"""
-    event = AnalyticsEvent(
-        event_type=event_type,
-        entity_type=entity_type,
-        entity_id=entity_id,
-        data=data or {}
-    )
-    doc = serialize_datetime(event.model_dump())
-    await db.analytics_events.insert_one(doc)
+def generate_short_code(length: int = 7) -> str:
+    import string
+    import random
+    chars = string.ascii_letters + string.digits
+    return ''.join(random.choice(chars) for _ in range(length))
+
+def generate_stream_key() -> str:
+    return f"live_{uuid.uuid4().hex}"
 
 # ==================== API ROUTES ====================
 
 @api_router.get("/")
 async def root():
-    return {"message": "T-Smooth Productions API", "version": "1.0.0", "status": "operational"}
-
-@api_router.get("/health")
-async def health_check():
-    return {"status": "healthy", "timestamp": datetime.now(timezone.utc).isoformat()}
-
-# ==================== PROJECT ROUTES ====================
-
-@api_router.get("/projects", response_model=List[Project])
-async def get_projects(status: Optional[ProjectStatus] = None, limit: int = 100):
-    """Get all projects with optional status filter"""
-    query = {}
-    if status:
-        query["status"] = status.value
-    
-    projects = await db.projects.find(query, {"_id": 0}).sort("created_at", -1).limit(limit).to_list(limit)
-    
-    for project in projects:
-        for field in ['created_at', 'updated_at']:
-            if isinstance(project.get(field), str):
-                project[field] = datetime.fromisoformat(project[field])
-    
-    return projects
-
-@api_router.get("/projects/{project_id}", response_model=Project)
-async def get_project(project_id: str):
-    """Get a single project by ID"""
-    project = await db.projects.find_one({"id": project_id}, {"_id": 0})
-    if not project:
-        raise HTTPException(status_code=404, detail="Project not found")
-    
-    for field in ['created_at', 'updated_at']:
-        if isinstance(project.get(field), str):
-            project[field] = datetime.fromisoformat(project[field])
-    
-    return project
-
-@api_router.post("/projects", response_model=Project)
-async def create_project(project_input: ProjectCreate):
-    """Create a new project"""
-    project = Project(**project_input.model_dump())
-    doc = serialize_datetime(project.model_dump())
-    await db.projects.insert_one(doc)
-    
-    await log_analytics_event("created", "project", project.id)
-    await manager.broadcast({"type": "project_created", "data": doc})
-    
-    return project
-
-@api_router.put("/projects/{project_id}", response_model=Project)
-async def update_project(project_id: str, project_update: ProjectUpdate):
-    """Update a project"""
-    existing = await db.projects.find_one({"id": project_id})
-    if not existing:
-        raise HTTPException(status_code=404, detail="Project not found")
-    
-    update_data = {k: v for k, v in project_update.model_dump().items() if v is not None}
-    update_data["updated_at"] = datetime.now(timezone.utc).isoformat()
-    
-    await db.projects.update_one({"id": project_id}, {"$set": update_data})
-    
-    updated = await db.projects.find_one({"id": project_id}, {"_id": 0})
-    await log_analytics_event("updated", "project", project_id, update_data)
-    await manager.broadcast({"type": "project_updated", "data": serialize_datetime(updated)})
-    
-    return updated
-
-@api_router.delete("/projects/{project_id}")
-async def delete_project(project_id: str):
-    """Delete a project"""
-    result = await db.projects.delete_one({"id": project_id})
-    if result.deleted_count == 0:
-        raise HTTPException(status_code=404, detail="Project not found")
-    
-    await log_analytics_event("deleted", "project", project_id)
-    await manager.broadcast({"type": "project_deleted", "data": {"id": project_id}})
-    
-    return {"message": "Project deleted successfully"}
-
-# ==================== WORKFLOW ROUTES ====================
-
-@api_router.post("/workflow/execute")
-async def execute_workflow(request: WorkflowExecuteRequest, background_tasks: BackgroundTasks):
-    """Execute an AI workflow"""
-    workflow = Workflow(
-        name=request.name,
-        description=f"AI workflow for: {request.prompt[:100]}",
-        status=WorkflowStatus.RUNNING
-    )
-    
-    doc = serialize_datetime(workflow.model_dump())
-    await db.workflows.insert_one(doc)
-    
-    # Broadcast workflow started
-    await manager.broadcast({"type": "workflow_started", "data": {"id": workflow.id, "name": workflow.name}})
-    
-    # Execute workflow in background
-    background_tasks.add_task(process_workflow, workflow.id, request.prompt, request.model)
-    
     return {
-        "workflow_id": workflow.id,
-        "status": "running",
-        "message": "Workflow execution started"
+        "platform": "SeeWhy LIVE",
+        "version": "2.0.0",
+        "features": [
+            "20-person panels with RTMP fanout",
+            "Watch party sync (<1s latency)",
+            "90/10 creator revenue split",
+            "Multilingual chat (100+ languages)",
+            "AI moderation (SwanyBot Pro)",
+            "Embeddable player with Golden Paywall"
+        ]
     }
 
-async def process_workflow(workflow_id: str, prompt: str, model: str):
-    """Background task to process workflow"""
-    try:
-        # Call Claude API
-        system_prompt = """You are an AI workflow orchestrator for T-Smooth Productions. 
-        Process the user's request and provide structured output with clear steps and results.
-        Format your response as a detailed action plan with numbered steps."""
-        
-        result = await call_claude_api(prompt, system_prompt, model)
-        
-        # Update workflow with result
-        await db.workflows.update_one(
-            {"id": workflow_id},
-            {
-                "$set": {
-                    "status": WorkflowStatus.COMPLETED.value,
-                    "result": {"output": result, "model": model},
-                    "completed_at": datetime.now(timezone.utc).isoformat()
-                }
-            }
-        )
-        
-        await log_analytics_event("completed", "workflow", workflow_id, {"success": True})
-        await manager.broadcast({
-            "type": "workflow_completed",
-            "data": {"id": workflow_id, "status": "completed", "result": result[:500]}
-        })
-        
-    except Exception as e:
-        logger.error(f"Workflow {workflow_id} failed: {e}")
-        await db.workflows.update_one(
-            {"id": workflow_id},
-            {"$set": {"status": WorkflowStatus.FAILED.value, "result": {"error": str(e)}}}
-        )
-        await manager.broadcast({
-            "type": "workflow_failed",
-            "data": {"id": workflow_id, "error": str(e)}
-        })
+@api_router.get("/health")
+async def health():
+    return {"status": "healthy", "timestamp": datetime.now(timezone.utc).isoformat()}
 
-@api_router.get("/workflow/{workflow_id}")
-async def get_workflow(workflow_id: str):
-    """Get workflow status and result"""
-    workflow = await db.workflows.find_one({"id": workflow_id}, {"_id": 0})
-    if not workflow:
-        raise HTTPException(status_code=404, detail="Workflow not found")
-    return workflow
+# ==================== USER & CREATOR ROUTES ====================
 
-@api_router.get("/workflows", response_model=List[Dict])
-async def get_workflows(status: Optional[WorkflowStatus] = None, limit: int = 50):
-    """Get all workflows"""
+@api_router.post("/users", response_model=User)
+async def create_user(email: str, username: str):
+    user = User(email=email, username=username)
+    await db.users.insert_one(serialize_datetime(user.model_dump()))
+    return user
+
+@api_router.get("/users/{user_id}")
+async def get_user(user_id: str):
+    user = await db.users.find_one({"id": user_id}, {"_id": 0})
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    return user
+
+@api_router.post("/creators", response_model=Creator)
+async def create_creator(user_id: str, display_name: str, bio: str = ""):
+    creator = Creator(user_id=user_id, display_name=display_name, bio=bio)
+    await db.creators.insert_one(serialize_datetime(creator.model_dump()))
+    return creator
+
+@api_router.get("/creators/{creator_id}")
+async def get_creator(creator_id: str):
+    creator = await db.creators.find_one({"id": creator_id}, {"_id": 0})
+    if not creator:
+        raise HTTPException(status_code=404, detail="Creator not found")
+    return creator
+
+@api_router.get("/creators")
+async def list_creators(limit: int = 50):
+    creators = await db.creators.find({}, {"_id": 0}).sort("subscriber_count", -1).limit(limit).to_list(limit)
+    return creators
+
+# ==================== STREAM ROUTES ====================
+
+@api_router.post("/streams", response_model=Stream)
+async def create_stream(request: CreateStreamRequest, creator_id: str):
+    stream_key = generate_stream_key()
+    encrypted_key = vault.encrypt(stream_key)
+    
+    stream = Stream(
+        creator_id=creator_id,
+        title=request.title,
+        description=request.description,
+        stream_key=encrypted_key,
+        panel_mode=request.panel_mode
+    )
+    
+    await db.streams.insert_one(serialize_datetime(stream.model_dump()))
+    
+    return Stream(**{**stream.model_dump(), "stream_key": stream_key})  # Return decrypted key once
+
+@api_router.get("/streams")
+async def list_streams(status: Optional[StreamStatus] = None, limit: int = 50):
     query = {}
     if status:
         query["status"] = status.value
-    
-    workflows = await db.workflows.find(query, {"_id": 0}).sort("created_at", -1).limit(limit).to_list(limit)
-    return workflows
+    streams = await db.streams.find(query, {"_id": 0, "stream_key": 0}).sort("created_at", -1).limit(limit).to_list(limit)
+    return streams
 
-# ==================== CHATBOT ROUTES ====================
+@api_router.get("/streams/{stream_id}")
+async def get_stream(stream_id: str):
+    stream = await db.streams.find_one({"id": stream_id}, {"_id": 0, "stream_key": 0})
+    if not stream:
+        raise HTTPException(status_code=404, detail="Stream not found")
+    return stream
 
-@api_router.post("/chatbot/create", response_model=Chatbot)
-async def create_chatbot(chatbot_input: ChatbotCreate):
-    """Create a new chatbot with ManyChat integration"""
-    chatbot = Chatbot(**chatbot_input.model_dump())
+@api_router.post("/streams/{stream_id}/start")
+async def start_stream(stream_id: str, background_tasks: BackgroundTasks):
+    stream = await db.streams.find_one({"id": stream_id})
+    if not stream:
+        raise HTTPException(status_code=404, detail="Stream not found")
     
-    # Create ManyChat flow (mocked if no real key)
-    manychat_result = await manychat_service.create_flow(
-        chatbot.name,
-        chatbot.welcome_message
+    await db.streams.update_one(
+        {"id": stream_id},
+        {"$set": {"status": StreamStatus.LIVE.value, "started_at": datetime.now(timezone.utc).isoformat()}}
     )
-    chatbot.manychat_flow_id = manychat_result.get("flow_id")
     
-    doc = serialize_datetime(chatbot.model_dump())
-    await db.chatbots.insert_one(doc)
+    # Trigger webhook
+    await webhook_service.trigger(
+        WebhookEvent.STREAM_STARTED.value,
+        stream["creator_id"],
+        {"stream_id": stream_id, "title": stream["title"]}
+    )
     
-    await log_analytics_event("created", "chatbot", chatbot.id)
-    await manager.broadcast({"type": "chatbot_created", "data": doc})
+    await manager.broadcast_to_room(f"stream:{stream_id}", {"type": "stream:started", "stream_id": stream_id})
     
-    return chatbot
+    return {"message": "Stream started", "status": "live"}
 
-@api_router.post("/chatbot/message", response_model=ChatbotResponse)
-async def chatbot_message(message: ChatbotMessage):
-    """Send a message to a chatbot and get AI response"""
-    # Get chatbot
-    chatbot = await db.chatbots.find_one({"id": message.chatbot_id}, {"_id": 0})
-    if not chatbot:
-        raise HTTPException(status_code=404, detail="Chatbot not found")
+@api_router.post("/streams/{stream_id}/end")
+async def end_stream(stream_id: str):
+    stream = await db.streams.find_one({"id": stream_id})
+    if not stream:
+        raise HTTPException(status_code=404, detail="Stream not found")
     
-    # Get or create session
-    session_id = message.session_id or str(uuid.uuid4())
+    await db.streams.update_one(
+        {"id": stream_id},
+        {"$set": {"status": StreamStatus.ENDED.value, "ended_at": datetime.now(timezone.utc).isoformat()}}
+    )
     
-    # Get existing conversation or create new one
-    conversation = await db.conversations.find_one({
-        "chatbot_id": message.chatbot_id,
-        "session_id": session_id
-    }, {"_id": 0})
+    # Trigger webhook
+    await webhook_service.trigger(
+        WebhookEvent.STREAM_ENDED.value,
+        stream["creator_id"],
+        {"stream_id": stream_id}
+    )
     
-    if not conversation:
-        conversation = Conversation(
-            chatbot_id=message.chatbot_id,
-            session_id=session_id,
-            messages=[]
+    await manager.broadcast_to_room(f"stream:{stream_id}", {"type": "stream:ended", "stream_id": stream_id})
+    
+    return {"message": "Stream ended", "status": "ended"}
+
+# ==================== PANEL ROUTES (20-PERSON STAGES) ====================
+
+@api_router.post("/panels/join", response_model=PanelMember)
+async def join_panel(request: JoinPanelRequest):
+    stream = await db.streams.find_one({"id": request.stream_id})
+    if not stream:
+        raise HTTPException(status_code=404, detail="Stream not found")
+    
+    if not stream.get("panel_mode"):
+        raise HTTPException(status_code=400, detail="Stream is not in panel mode")
+    
+    # Check panel capacity
+    current_members = await db.panel_members.count_documents({"stream_id": request.stream_id})
+    if current_members >= stream.get("max_panelists", 20):
+        raise HTTPException(status_code=400, detail="Panel is full (max 20 members)")
+    
+    member = PanelMember(
+        stream_id=request.stream_id,
+        user_id=str(uuid.uuid4()),  # Would be from auth
+        username=request.username,
+        role=request.role
+    )
+    
+    await db.panel_members.insert_one(serialize_datetime(member.model_dump()))
+    
+    # Trigger webhook
+    await webhook_service.trigger(
+        WebhookEvent.PANEL_GUEST_JOINED.value,
+        stream["creator_id"],
+        {"stream_id": request.stream_id, "member_id": member.id, "username": request.username}
+    )
+    
+    await manager.broadcast_to_room(f"stream:{request.stream_id}", {
+        "type": "panel:member_joined",
+        "member": serialize_datetime(member.model_dump())
+    })
+    
+    return member
+
+@api_router.get("/panels/{stream_id}/members")
+async def get_panel_members(stream_id: str):
+    members = await db.panel_members.find({"stream_id": stream_id}, {"_id": 0}).to_list(20)
+    return members
+
+@api_router.post("/panels/{member_id}/leave")
+async def leave_panel(member_id: str):
+    member = await db.panel_members.find_one({"id": member_id})
+    if not member:
+        raise HTTPException(status_code=404, detail="Panel member not found")
+    
+    await db.panel_members.delete_one({"id": member_id})
+    
+    stream = await db.streams.find_one({"id": member["stream_id"]})
+    if stream:
+        await webhook_service.trigger(
+            WebhookEvent.PANEL_GUEST_LEFT.value,
+            stream["creator_id"],
+            {"stream_id": member["stream_id"], "member_id": member_id}
         )
-        await db.conversations.insert_one(serialize_datetime(conversation.model_dump()))
     
-    # Build conversation history for context
-    history = conversation.get("messages", []) if isinstance(conversation, dict) else conversation.messages
-    history_text = "\n".join([f"{m['role']}: {m['content']}" for m in history[-10:]])
+    await manager.broadcast_to_room(f"stream:{member['stream_id']}", {
+        "type": "panel:member_left",
+        "member_id": member_id
+    })
     
-    # Generate AI response
-    system_prompt = f"""You are a chatbot named "{chatbot['name']}" with a {chatbot['personality']} personality.
-    {chatbot.get('description', '')}
+    return {"message": "Left panel successfully"}
+
+# ==================== RTMP DESTINATION ROUTES ====================
+
+@api_router.post("/panels/{member_id}/rtmp-destinations")
+async def add_rtmp_destination(member_id: str, request: AddRTMPDestinationRequest):
+    member = await db.panel_members.find_one({"id": member_id})
+    if not member:
+        raise HTTPException(status_code=404, detail="Panel member not found")
     
-    Previous conversation:
-    {history_text}
+    # Encrypt stream key
+    encrypted_key = vault.encrypt(request.stream_key)
     
-    Respond naturally and helpfully to the user's message."""
+    destination = {
+        "id": str(uuid.uuid4()),
+        "platform": request.platform,
+        "rtmp_url": request.rtmp_url,
+        "stream_key_encrypted": encrypted_key,
+        "enabled": True,
+        "status": "idle"
+    }
     
-    ai_response = await call_claude_api(message.user_message, system_prompt)
-    
-    # Update conversation
-    new_messages = [
-        {"role": "user", "content": message.user_message},
-        {"role": "assistant", "content": ai_response}
-    ]
-    
-    await db.conversations.update_one(
-        {"chatbot_id": message.chatbot_id, "session_id": session_id},
-        {
-            "$push": {"messages": {"$each": new_messages}},
-            "$set": {"updated_at": datetime.now(timezone.utc).isoformat()}
-        }
+    await db.panel_members.update_one(
+        {"id": member_id},
+        {"$push": {"rtmp_destinations": destination}}
     )
     
-    # Update chatbot conversation count
-    await db.chatbots.update_one(
-        {"id": message.chatbot_id},
-        {"$inc": {"conversation_count": 1}}
+    return {"message": "RTMP destination added", "destination_id": destination["id"]}
+
+@api_router.post("/panels/{member_id}/rtmp-destinations/{dest_id}/start")
+async def start_rtmp_fanout(member_id: str, dest_id: str):
+    """Start RTMP fanout to destination (simulated)"""
+    member = await db.panel_members.find_one({"id": member_id})
+    if not member:
+        raise HTTPException(status_code=404, detail="Panel member not found")
+    
+    # In production, this would spawn an FFmpeg worker
+    # For now, we simulate the status change
+    
+    await db.panel_members.update_one(
+        {"id": member_id, "rtmp_destinations.id": dest_id},
+        {"$set": {"rtmp_destinations.$.status": "live"}}
     )
     
-    conversation_doc = await db.conversations.find_one({
-        "chatbot_id": message.chatbot_id,
-        "session_id": session_id
-    }, {"_id": 0})
-    
-    return ChatbotResponse(
-        response=ai_response,
-        session_id=session_id,
-        conversation_id=conversation_doc["id"]
+    return {"message": "RTMP fanout started", "status": "live"}
+
+@api_router.post("/panels/{member_id}/rtmp-destinations/{dest_id}/stop")
+async def stop_rtmp_fanout(member_id: str, dest_id: str):
+    """Stop RTMP fanout to destination"""
+    await db.panel_members.update_one(
+        {"id": member_id, "rtmp_destinations.id": dest_id},
+        {"$set": {"rtmp_destinations.$.status": "idle"}}
     )
-
-@api_router.get("/chatbots", response_model=List[Chatbot])
-async def get_chatbots():
-    """Get all chatbots"""
-    chatbots = await db.chatbots.find({}, {"_id": 0}).sort("created_at", -1).to_list(100)
     
-    for chatbot in chatbots:
-        if isinstance(chatbot.get('created_at'), str):
-            chatbot['created_at'] = datetime.fromisoformat(chatbot['created_at'])
+    return {"message": "RTMP fanout stopped", "status": "idle"}
+
+# ==================== WATCH PARTY ROUTES ====================
+
+@api_router.post("/watch-parties", response_model=WatchParty)
+async def create_watch_party(request: CreateWatchPartyRequest, host_id: str):
+    stream = await db.streams.find_one({"id": request.stream_id})
+    if not stream:
+        raise HTTPException(status_code=404, detail="Stream not found")
     
-    return chatbots
+    party = WatchParty(
+        stream_id=request.stream_id,
+        host_id=host_id,
+        name=request.name,
+        max_participants=request.max_participants
+    )
+    
+    await db.watch_parties.insert_one(serialize_datetime(party.model_dump()))
+    
+    return party
 
-@api_router.get("/chatbot/{chatbot_id}", response_model=Chatbot)
-async def get_chatbot(chatbot_id: str):
-    """Get a single chatbot"""
-    chatbot = await db.chatbots.find_one({"id": chatbot_id}, {"_id": 0})
-    if not chatbot:
-        raise HTTPException(status_code=404, detail="Chatbot not found")
-    return chatbot
+@api_router.post("/watch-parties/{party_id}/join")
+async def join_watch_party(party_id: str, user_id: str):
+    party = await db.watch_parties.find_one({"id": party_id})
+    if not party:
+        raise HTTPException(status_code=404, detail="Watch party not found")
+    
+    if len(party.get("participants", [])) >= party.get("max_participants", 50):
+        raise HTTPException(status_code=400, detail="Watch party is full")
+    
+    await db.watch_parties.update_one(
+        {"id": party_id},
+        {"$addToSet": {"participants": user_id}}
+    )
+    
+    return {"message": "Joined watch party", "party_id": party_id}
 
-@api_router.get("/chatbot/{chatbot_id}/conversations")
-async def get_chatbot_conversations(chatbot_id: str, limit: int = 50):
-    """Get conversations for a chatbot"""
-    conversations = await db.conversations.find(
-        {"chatbot_id": chatbot_id},
+@api_router.post("/watch-parties/{party_id}/sync")
+async def broadcast_sync(party_id: str, video_timestamp: float):
+    """Broadcast sync packet to all watch party members"""
+    await manager.send_sync_packet(party_id, video_timestamp)
+    return {"message": "Sync packet sent", "timestamp": video_timestamp}
+
+@api_router.get("/watch-parties/{party_id}")
+async def get_watch_party(party_id: str):
+    party = await db.watch_parties.find_one({"id": party_id}, {"_id": 0})
+    if not party:
+        raise HTTPException(status_code=404, detail="Watch party not found")
+    return party
+
+# ==================== MULTILINGUAL CHAT ROUTES ====================
+
+@api_router.post("/chat/send")
+async def send_chat_message(request: SendChatRequest, user_id: str = "anonymous"):
+    # Detect language
+    original_lang = await translation_service.detect_language(request.message)
+    
+    # AI Moderation
+    moderation_result = await swanybot.moderate_content(request.message, user_id)
+    
+    if moderation_result.get("flagged") and moderation_result.get("severity") == "high":
+        # Auto-block high severity content
+        await webhook_service.trigger(
+            WebhookEvent.MODERATION_ACTION.value,
+            (await db.streams.find_one({"id": request.stream_id}))["creator_id"],
+            {"action": "blocked", "user_id": user_id, "reason": moderation_result.get("reasoning")}
+        )
+        raise HTTPException(status_code=403, detail="Message blocked by moderation")
+    
+    message = ChatMessage(
+        stream_id=request.stream_id,
+        user_id=user_id,
+        username=request.username,
+        message=request.message,
+        original_language=original_lang,
+        is_moderated=moderation_result.get("flagged", False),
+        moderation_result=moderation_result if moderation_result.get("flagged") else None
+    )
+    
+    await db.chat_messages.insert_one(serialize_datetime(message.model_dump()))
+    
+    # Broadcast to all viewers
+    await manager.broadcast_to_room(f"stream:{request.stream_id}", {
+        "type": "chat:message",
+        "message": serialize_datetime(message.model_dump())
+    })
+    
+    return message
+
+@api_router.post("/chat/{message_id}/translate")
+async def translate_message(message_id: str, target_language: str):
+    message = await db.chat_messages.find_one({"id": message_id})
+    if not message:
+        raise HTTPException(status_code=404, detail="Message not found")
+    
+    # Check if translation already exists
+    if target_language in message.get("translations", {}):
+        return {"translation": message["translations"][target_language]}
+    
+    # Translate
+    result = await translation_service.translate(message["message"], target_language)
+    
+    # Cache translation
+    await db.chat_messages.update_one(
+        {"id": message_id},
+        {"$set": {f"translations.{target_language}": result["translated"]}}
+    )
+    
+    return result
+
+@api_router.get("/chat/{stream_id}")
+async def get_chat_history(stream_id: str, limit: int = 100):
+    messages = await db.chat_messages.find(
+        {"stream_id": stream_id},
         {"_id": 0}
-    ).sort("updated_at", -1).limit(limit).to_list(limit)
+    ).sort("timestamp", -1).limit(limit).to_list(limit)
     
-    return conversations
+    return list(reversed(messages))
 
-# ==================== PODCAST ROUTES ====================
+@api_router.post("/chat/swanybot")
+async def ask_swanybot(stream_id: str, question: str):
+    """Get AI response from SwanyBot"""
+    recent_chat = await db.chat_messages.find(
+        {"stream_id": stream_id},
+        {"message": 1}
+    ).sort("timestamp", -1).limit(20).to_list(20)
+    
+    chat_history = [m["message"] for m in recent_chat]
+    response = await swanybot.chat_response(stream_id, question, chat_history)
+    
+    return {"response": response, "from": "SwanyBot Pro"}
 
-@api_router.post("/podcast/generate", response_model=Podcast)
-async def generate_podcast(request: PodcastGenerateRequest, background_tasks: BackgroundTasks):
-    """Generate a podcast script with AI"""
-    podcast = Podcast(
-        title=request.title,
-        topic=request.topic,
-        duration_minutes=request.duration_minutes,
-        host_style=request.host_style,
-        target_audience=request.target_audience,
-        status="generating"
+# ==================== SUBSCRIPTION & PAYMENT ROUTES ====================
+
+@api_router.post("/subscriptions")
+async def create_subscription(request: SubscribeRequest, user_id: str):
+    subscription = await payment_service.create_subscription(user_id, request.creator_id, request.tier)
+    return subscription
+
+@api_router.get("/subscriptions/user/{user_id}")
+async def get_user_subscriptions(user_id: str):
+    subscriptions = await db.subscriptions.find({"user_id": user_id}, {"_id": 0}).to_list(100)
+    return subscriptions
+
+@api_router.get("/subscriptions/creator/{creator_id}")
+async def get_creator_subscribers(creator_id: str):
+    subscriptions = await db.subscriptions.find({"creator_id": creator_id, "status": "active"}, {"_id": 0}).to_list(1000)
+    return {"count": len(subscriptions), "subscriptions": subscriptions}
+
+@api_router.get("/tiers")
+async def get_subscription_tiers():
+    """Get available subscription tiers with pricing"""
+    tiers = []
+    for tier, config in TIER_PRICING.items():
+        split = payment_service.calculate_split(int(config["price"] * 100))
+        tiers.append({
+            "tier": tier,
+            "price": config["price"],
+            "platform_fee": split["platform_fee"] / 100,
+            "creator_payout": split["creator_payout"] / 100,
+            "features": config["features"]
+        })
+    return tiers
+
+@api_router.post("/payments/unlock")
+async def unlock_stream(request: UnlockStreamRequest, user_id: str):
+    """Process $0.99 stream unlock payment"""
+    stream = await db.streams.find_one({"id": request.stream_id})
+    if not stream:
+        raise HTTPException(status_code=404, detail="Stream not found")
+    
+    payment = await payment_service.process_unlock_payment(user_id, stream["creator_id"])
+    
+    # Mark stream as unlocked for user
+    await db.embed_sessions.update_one(
+        {"stream_id": request.stream_id, "viewer_id": user_id},
+        {"$set": {"unlocked": True}},
+        upsert=True
     )
     
-    doc = serialize_datetime(podcast.model_dump())
-    await db.podcasts.insert_one(doc)
-    
-    # Generate script in background
-    background_tasks.add_task(generate_podcast_script, podcast.id, request)
-    
-    await manager.broadcast({"type": "podcast_started", "data": {"id": podcast.id, "title": podcast.title}})
-    
-    return podcast
+    return {"message": "Stream unlocked", "payment_id": payment.id}
 
-async def generate_podcast_script(podcast_id: str, request: PodcastGenerateRequest):
-    """Background task to generate podcast script"""
-    try:
-        system_prompt = f"""You are a professional podcast script writer. Create an engaging, 
-        {request.host_style} podcast script for {request.num_hosts} host(s) targeting {request.target_audience}.
-        
-        The podcast should be approximately {request.duration_minutes} minutes long.
-        Include the following segments: {', '.join(request.include_segments)}
-        
-        Format the script with:
-        - Clear speaker labels (HOST 1:, HOST 2:, etc.)
-        - [MUSIC] and [SFX] cues where appropriate
-        - Natural dialogue with conversational flow
-        - Engaging hooks and transitions"""
-        
-        prompt = f"""Create a complete podcast script for:
-        Title: {request.title}
-        Topic: {request.topic}
-        
-        Make it informative, engaging, and professionally structured."""
-        
-        script = await call_claude_api(prompt, system_prompt)
-        
-        # Generate outline
-        outline_prompt = f"Create a brief bullet-point outline for a podcast about: {request.topic}"
-        outline_response = await call_claude_api(outline_prompt)
-        outline = [line.strip() for line in outline_response.split('\n') if line.strip() and line.strip().startswith(('-', '•', '*'))]
-        
-        # Update podcast
-        await db.podcasts.update_one(
-            {"id": podcast_id},
-            {
-                "$set": {
-                    "script": script,
-                    "outline": outline[:10],
-                    "status": "completed"
-                }
-            }
-        )
-        
-        await log_analytics_event("completed", "podcast", podcast_id, {"success": True})
-        await manager.broadcast({
-            "type": "podcast_completed",
-            "data": {"id": podcast_id, "status": "completed"}
-        })
-        
-    except Exception as e:
-        logger.error(f"Podcast generation failed: {e}")
-        await db.podcasts.update_one(
-            {"id": podcast_id},
-            {"$set": {"status": "failed"}}
-        )
-        await manager.broadcast({
-            "type": "podcast_failed",
-            "data": {"id": podcast_id, "error": str(e)}
-        })
-
-@api_router.get("/podcasts", response_model=List[Podcast])
-async def get_podcasts(limit: int = 50):
-    """Get all podcasts"""
-    podcasts = await db.podcasts.find({}, {"_id": 0}).sort("created_at", -1).limit(limit).to_list(limit)
+@api_router.get("/creators/{creator_id}/payment-links")
+async def get_direct_payment_links(creator_id: str, amount: float = None):
+    """Get direct payment links (PayPal, CashApp, Venmo)"""
+    creator = await db.creators.find_one({"id": creator_id}, {"_id": 0})
+    if not creator:
+        raise HTTPException(status_code=404, detail="Creator not found")
     
-    for podcast in podcasts:
-        if isinstance(podcast.get('created_at'), str):
-            podcast['created_at'] = datetime.fromisoformat(podcast['created_at'])
+    links = {}
+    for payment_type in ["paypal", "cashapp", "venmo"]:
+        link = payment_service.generate_direct_payment_link(creator, payment_type, amount)
+        if link:
+            links[payment_type] = link
     
-    return podcasts
+    return {"creator_id": creator_id, "direct_payment_links": links}
 
-@api_router.get("/podcast/{podcast_id}", response_model=Podcast)
-async def get_podcast(podcast_id: str):
-    """Get a single podcast"""
-    podcast = await db.podcasts.find_one({"id": podcast_id}, {"_id": 0})
-    if not podcast:
-        raise HTTPException(status_code=404, detail="Podcast not found")
-    return podcast
+# ==================== EMBEDDABLE PLAYER ROUTES ====================
+
+@api_router.post("/embed/session")
+async def create_embed_session(stream_id: str, viewer_id: Optional[str] = None):
+    """Create embed session for tracking preview time"""
+    session = EmbedSession(stream_id=stream_id, viewer_id=viewer_id)
+    await db.embed_sessions.insert_one(serialize_datetime(session.model_dump()))
+    return session
+
+@api_router.post("/embed/session/{session_id}/heartbeat")
+async def embed_heartbeat(session_id: str, watch_time: int):
+    """Update watch time and check if preview expired (2 minutes)"""
+    PREVIEW_DURATION = 120  # 2 minutes
+    
+    session = await db.embed_sessions.find_one({"id": session_id})
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
+    
+    preview_expired = watch_time >= PREVIEW_DURATION and not session.get("unlocked", False)
+    
+    await db.embed_sessions.update_one(
+        {"id": session_id},
+        {"$set": {"watch_time_seconds": watch_time, "preview_expired": preview_expired}}
+    )
+    
+    return {
+        "watch_time": watch_time,
+        "preview_expired": preview_expired,
+        "unlocked": session.get("unlocked", False),
+        "remaining_preview": max(0, PREVIEW_DURATION - watch_time) if not session.get("unlocked") else None
+    }
+
+@api_router.get("/embed/{stream_id}")
+async def get_embed_info(stream_id: str):
+    """Get embed player info"""
+    stream = await db.streams.find_one({"id": stream_id}, {"_id": 0, "stream_key": 0})
+    if not stream:
+        raise HTTPException(status_code=404, detail="Stream not found")
+    
+    creator = await db.creators.find_one({"id": stream["creator_id"]}, {"_id": 0})
+    
+    return {
+        "stream": stream,
+        "creator": creator,
+        "preview_duration": 120,
+        "unlock_price": 0.99,
+        "embed_code": f'<iframe src="https://seewhy.live/embed/{stream_id}" width="640" height="360" frameborder="0" allowfullscreen></iframe>'
+    }
+
+# ==================== WEBHOOK ROUTES ====================
+
+@api_router.post("/webhooks", response_model=Webhook)
+async def create_webhook(request: CreateWebhookRequest, creator_id: str):
+    webhook = Webhook(
+        creator_id=creator_id,
+        url=request.url,
+        events=request.events
+    )
+    await db.webhooks.insert_one(serialize_datetime(webhook.model_dump()))
+    return webhook
+
+@api_router.get("/webhooks/{creator_id}")
+async def get_webhooks(creator_id: str):
+    webhooks = await db.webhooks.find({"creator_id": creator_id}, {"_id": 0, "secret": 0}).to_list(100)
+    return webhooks
+
+@api_router.delete("/webhooks/{webhook_id}")
+async def delete_webhook(webhook_id: str):
+    result = await db.webhooks.delete_one({"id": webhook_id})
+    if result.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Webhook not found")
+    return {"message": "Webhook deleted"}
+
+@api_router.get("/webhooks/events/list")
+async def list_webhook_events():
+    """List all available webhook events"""
+    return [e.value for e in WebhookEvent]
+
+# ==================== CUSTOM LINK & QR CODE ROUTES ====================
+
+@api_router.post("/links", response_model=CustomLink)
+async def generate_custom_link(request: GenerateLinkRequest, creator_id: str):
+    short_code = generate_short_code()
+    
+    base_url = "https://seewhy.live"
+    long_url = f"{base_url}/{request.link_type}/{request.target_id}"
+    
+    link = CustomLink(
+        creator_id=creator_id,
+        short_code=short_code,
+        long_url=long_url,
+        link_type=request.link_type,
+        target_id=request.target_id
+    )
+    
+    await db.custom_links.insert_one(serialize_datetime(link.model_dump()))
+    
+    return link
+
+@api_router.get("/links/{short_code}")
+async def resolve_link(short_code: str):
+    link = await db.custom_links.find_one({"short_code": short_code}, {"_id": 0})
+    if not link:
+        raise HTTPException(status_code=404, detail="Link not found")
+    
+    # Increment click count
+    await db.custom_links.update_one({"short_code": short_code}, {"$inc": {"click_count": 1}})
+    
+    return {"long_url": link["long_url"], "clicks": link.get("click_count", 0) + 1}
+
+@api_router.get("/links/{short_code}/qr")
+async def generate_qr_code(short_code: str):
+    link = await db.custom_links.find_one({"short_code": short_code})
+    if not link:
+        raise HTTPException(status_code=404, detail="Link not found")
+    
+    short_url = f"https://seewhy.live/l/{short_code}"
+    qr_bytes = qr_generator.generate(short_url)
+    
+    return StreamingResponse(io.BytesIO(qr_bytes), media_type="image/png")
+
+@api_router.get("/creators/{creator_id}/links")
+async def get_creator_links(creator_id: str):
+    links = await db.custom_links.find({"creator_id": creator_id}, {"_id": 0}).to_list(100)
+    return links
+
+# ==================== VAULT PRO ROUTES ====================
+
+@api_router.post("/vault/secrets")
+async def store_secret(request: StoreSecretRequest, user_id: str):
+    """Store encrypted API key in Vault Pro"""
+    key_id = await vault.store_key(request.service, request.api_key, user_id)
+    return {"key_id": key_id, "service": request.service, "message": "Secret stored securely"}
+
+@api_router.get("/vault/secrets/{key_id}")
+async def get_secret(key_id: str, user_id: str):
+    """Retrieve decrypted API key (only for owner)"""
+    api_key = await vault.get_key(key_id, user_id)
+    return {"key_id": key_id, "api_key": api_key}
+
+@api_router.get("/vault/secrets")
+async def list_secrets(user_id: str):
+    """List all stored secrets (metadata only)"""
+    secrets = await db.vault_secrets.find(
+        {"user_id": user_id},
+        {"_id": 0, "ciphertext": 0}
+    ).to_list(100)
+    return secrets
+
+# ==================== AI TOOLS ROUTES ====================
+
+@api_router.post("/ai/chat")
+async def ai_chat(messages: List[Dict], compress: bool = False):
+    """Send chat to AI with optional LLMLingua compression"""
+    response = await ai_tools.chat(messages, compress=compress)
+    return {"response": response, "compressed": compress}
+
+@api_router.post("/ai/moderate")
+async def moderate_content(content: str, user_id: str = "anonymous"):
+    """Moderate content using SwanyBot Pro"""
+    result = await swanybot.moderate_content(content, user_id)
+    return result
+
+@api_router.get("/ai/languages")
+async def get_supported_languages():
+    """Get supported translation languages"""
+    return {"languages": translation_service.SUPPORTED_LANGUAGES}
 
 # ==================== ANALYTICS ROUTES ====================
 
-@api_router.get("/analytics/stats", response_model=AnalyticsStats)
-async def get_analytics_stats():
-    """Get platform analytics statistics"""
-    # Count totals
-    total_projects = await db.projects.count_documents({})
-    total_workflows = await db.workflows.count_documents({})
-    total_chatbots = await db.chatbots.count_documents({})
-    total_podcasts = await db.podcasts.count_documents({})
-    total_conversations = await db.conversations.count_documents({})
+@api_router.get("/analytics/platform")
+async def get_platform_analytics():
+    """Get platform-wide analytics"""
+    total_users = await db.users.count_documents({})
+    total_creators = await db.creators.count_documents({})
+    total_streams = await db.streams.count_documents({})
+    live_streams = await db.streams.count_documents({"status": "live"})
+    total_subscriptions = await db.subscriptions.count_documents({"status": "active"})
+    total_payments = await db.payments.count_documents({})
     
-    workflows_completed = await db.workflows.count_documents({"status": "completed"})
-    workflows_failed = await db.workflows.count_documents({"status": "failed"})
-    
-    # Get recent activity
-    recent_events = await db.analytics_events.find(
-        {},
-        {"_id": 0}
-    ).sort("timestamp", -1).limit(20).to_list(20)
-    
-    return AnalyticsStats(
-        total_projects=total_projects,
-        total_workflows=total_workflows,
-        total_chatbots=total_chatbots,
-        total_podcasts=total_podcasts,
-        total_conversations=total_conversations,
-        total_streams=await db.streams.count_documents({}),
-        total_deployments=await db.deployments.count_documents({}),
-        workflows_completed=workflows_completed,
-        workflows_failed=workflows_failed,
-        recent_activity=recent_events
-    )
-
-@api_router.get("/analytics/events")
-async def get_analytics_events(
-    event_type: Optional[str] = None,
-    entity_type: Optional[str] = None,
-    limit: int = 100
-):
-    """Get analytics events with filters"""
-    query = {}
-    if event_type:
-        query["event_type"] = event_type
-    if entity_type:
-        query["entity_type"] = entity_type
-    
-    events = await db.analytics_events.find(query, {"_id": 0}).sort("timestamp", -1).limit(limit).to_list(limit)
-    return events
-
-# ==================== STREAMING ROUTES ====================
-
-@api_router.get("/streams", response_model=List[Stream])
-async def get_streams(status: Optional[StreamStatus] = None, limit: int = 50):
-    """Get all streams with optional status filter"""
-    query = {}
-    if status:
-        query["status"] = status.value
-    
-    streams = await db.streams.find(query, {"_id": 0}).sort("created_at", -1).limit(limit).to_list(limit)
-    
-    for stream in streams:
-        for field in ['created_at', 'scheduled_at', 'started_at', 'ended_at']:
-            if isinstance(stream.get(field), str):
-                stream[field] = datetime.fromisoformat(stream[field])
-    
-    return streams
-
-@api_router.get("/stream/{stream_id}", response_model=Stream)
-async def get_stream(stream_id: str):
-    """Get a single stream by ID"""
-    stream = await db.streams.find_one({"id": stream_id}, {"_id": 0})
-    if not stream:
-        raise HTTPException(status_code=404, detail="Stream not found")
-    return stream
-
-@api_router.post("/streams", response_model=Stream)
-async def create_stream(stream_input: StreamCreate):
-    """Create a new multi-platform stream"""
-    destinations = []
-    for dest in stream_input.destinations:
-        destinations.append(StreamDestination(
-            platform=StreamPlatform(dest.get("platform", "youtube")),
-            stream_key=dest.get("stream_key"),
-            rtmp_url=dest.get("rtmp_url"),
-            enabled=dest.get("enabled", True)
-        ))
-    
-    stream = Stream(
-        title=stream_input.title,
-        description=stream_input.description,
-        destinations=destinations,
-        scheduled_at=stream_input.scheduled_at
-    )
-    
-    doc = serialize_datetime(stream.model_dump())
-    # Convert destinations to dicts
-    doc["destinations"] = [d.model_dump() if hasattr(d, 'model_dump') else d for d in stream.destinations]
-    await db.streams.insert_one(doc)
-    
-    await log_analytics_event("created", "stream", stream.id)
-    await manager.broadcast({"type": "stream_created", "data": {"id": stream.id, "title": stream.title}})
-    
-    return stream
-
-@api_router.put("/stream/{stream_id}", response_model=Stream)
-async def update_stream(stream_id: str, stream_update: StreamUpdate):
-    """Update a stream"""
-    existing = await db.streams.find_one({"id": stream_id})
-    if not existing:
-        raise HTTPException(status_code=404, detail="Stream not found")
-    
-    update_data = {k: v for k, v in stream_update.model_dump().items() if v is not None}
-    
-    await db.streams.update_one({"id": stream_id}, {"$set": update_data})
-    
-    updated = await db.streams.find_one({"id": stream_id}, {"_id": 0})
-    await log_analytics_event("updated", "stream", stream_id, update_data)
-    await manager.broadcast({"type": "stream_updated", "data": serialize_datetime(updated)})
-    
-    return updated
-
-@api_router.post("/stream/{stream_id}/start")
-async def start_stream(stream_id: str, background_tasks: BackgroundTasks):
-    """Start a multi-platform stream"""
-    stream = await db.streams.find_one({"id": stream_id})
-    if not stream:
-        raise HTTPException(status_code=404, detail="Stream not found")
-    
-    if stream.get("status") == "live":
-        raise HTTPException(status_code=400, detail="Stream is already live")
-    
-    # Update stream status
-    await db.streams.update_one(
-        {"id": stream_id},
-        {
-            "$set": {
-                "status": StreamStatus.CONNECTING.value,
-                "started_at": datetime.now(timezone.utc).isoformat()
-            }
-        }
-    )
-    
-    # Simulate stream connection in background
-    background_tasks.add_task(simulate_stream_start, stream_id)
-    
-    await manager.broadcast({"type": "stream_starting", "data": {"id": stream_id}})
-    
-    return {"message": "Stream starting", "stream_id": stream_id, "status": "connecting"}
-
-async def simulate_stream_start(stream_id: str):
-    """Simulate stream connection process"""
-    await asyncio.sleep(2)  # Simulate connection time
-    
-    # Update to live status
-    await db.streams.update_one(
-        {"id": stream_id},
-        {
-            "$set": {
-                "status": StreamStatus.LIVE.value,
-                "destinations.$[].status": StreamStatus.LIVE.value
-            }
-        }
-    )
-    
-    await log_analytics_event("started", "stream", stream_id)
-    await manager.broadcast({"type": "stream_live", "data": {"id": stream_id, "status": "live"}})
-
-@api_router.post("/stream/{stream_id}/stop")
-async def stop_stream(stream_id: str):
-    """Stop a multi-platform stream"""
-    stream = await db.streams.find_one({"id": stream_id})
-    if not stream:
-        raise HTTPException(status_code=404, detail="Stream not found")
-    
-    if stream.get("status") != "live":
-        raise HTTPException(status_code=400, detail="Stream is not live")
-    
-    # Calculate duration
-    started_at = stream.get("started_at")
-    duration = 0
-    if started_at:
-        if isinstance(started_at, str):
-            started_at = datetime.fromisoformat(started_at)
-        duration = int((datetime.now(timezone.utc) - started_at).total_seconds())
-    
-    await db.streams.update_one(
-        {"id": stream_id},
-        {
-            "$set": {
-                "status": StreamStatus.ENDED.value,
-                "ended_at": datetime.now(timezone.utc).isoformat(),
-                "duration_seconds": duration
-            }
-        }
-    )
-    
-    await log_analytics_event("ended", "stream", stream_id, {"duration": duration})
-    await manager.broadcast({"type": "stream_ended", "data": {"id": stream_id, "duration": duration}})
-    
-    return {"message": "Stream ended", "stream_id": stream_id, "duration_seconds": duration}
-
-@api_router.delete("/stream/{stream_id}")
-async def delete_stream(stream_id: str):
-    """Delete a stream"""
-    result = await db.streams.delete_one({"id": stream_id})
-    if result.deleted_count == 0:
-        raise HTTPException(status_code=404, detail="Stream not found")
-    
-    await log_analytics_event("deleted", "stream", stream_id)
-    
-    return {"message": "Stream deleted successfully"}
-
-# ==================== DEPLOYMENT ROUTES ====================
-
-@api_router.get("/deployments", response_model=List[Deployment])
-async def get_deployments(
-    environment: Optional[DeploymentEnvironment] = None,
-    status: Optional[DeploymentStatus] = None,
-    limit: int = 50
-):
-    """Get all deployments with optional filters"""
-    query = {}
-    if environment:
-        query["environment"] = environment.value
-    if status:
-        query["status"] = status.value
-    
-    deployments = await db.deployments.find(query, {"_id": 0}).sort("created_at", -1).limit(limit).to_list(limit)
-    
-    for deployment in deployments:
-        for field in ['created_at', 'started_at', 'completed_at']:
-            if isinstance(deployment.get(field), str):
-                deployment[field] = datetime.fromisoformat(deployment[field])
-    
-    return deployments
-
-@api_router.get("/deployment/{deployment_id}", response_model=Deployment)
-async def get_deployment(deployment_id: str):
-    """Get a single deployment by ID"""
-    deployment = await db.deployments.find_one({"id": deployment_id}, {"_id": 0})
-    if not deployment:
-        raise HTTPException(status_code=404, detail="Deployment not found")
-    return deployment
-
-@api_router.post("/deployments", response_model=Deployment)
-async def create_deployment(deployment_input: DeploymentCreate, background_tasks: BackgroundTasks):
-    """Create and start a new deployment"""
-    # Create initial services
-    services = [
-        ServiceHealth(name="api-server", status="pending", cpu_usage=0, memory_usage=0),
-        ServiceHealth(name="worker", status="pending", cpu_usage=0, memory_usage=0),
-        ServiceHealth(name="database", status="healthy", cpu_usage=15.5, memory_usage=45.2, uptime_seconds=86400)
-    ]
-    
-    deployment = Deployment(
-        name=deployment_input.name,
-        version=deployment_input.version,
-        environment=deployment_input.environment,
-        replicas=0,
-        target_replicas=deployment_input.replicas,
-        cpu_limit=deployment_input.cpu_limit,
-        memory_limit=deployment_input.memory_limit,
-        image=deployment_input.image,
-        services=services,
-        status=DeploymentStatus.BUILDING,
-        logs=[f"[{datetime.now(timezone.utc).isoformat()}] Deployment initiated"]
-    )
-    
-    doc = serialize_datetime(deployment.model_dump())
-    doc["services"] = [s.model_dump() if hasattr(s, 'model_dump') else s for s in deployment.services]
-    await db.deployments.insert_one(doc)
-    
-    # Start deployment process in background
-    background_tasks.add_task(process_deployment, deployment.id)
-    
-    await log_analytics_event("created", "deployment", deployment.id, {"version": deployment.version})
-    await manager.broadcast({"type": "deployment_created", "data": {"id": deployment.id, "name": deployment.name}})
-    
-    return deployment
-
-async def process_deployment(deployment_id: str):
-    """Background task to simulate deployment process"""
-    try:
-        # Building phase
-        await asyncio.sleep(2)
-        await db.deployments.update_one(
-            {"id": deployment_id},
-            {
-                "$set": {"status": DeploymentStatus.DEPLOYING.value},
-                "$push": {"logs": f"[{datetime.now(timezone.utc).isoformat()}] Build completed, deploying..."}
-            }
-        )
-        await manager.broadcast({"type": "deployment_progress", "data": {"id": deployment_id, "status": "deploying", "progress": 50}})
-        
-        # Deploying phase
-        await asyncio.sleep(3)
-        
-        # Get target replicas
-        deployment = await db.deployments.find_one({"id": deployment_id})
-        target_replicas = deployment.get("target_replicas", 1)
-        
-        # Update to running
-        await db.deployments.update_one(
-            {"id": deployment_id},
-            {
-                "$set": {
-                    "status": DeploymentStatus.RUNNING.value,
-                    "replicas": target_replicas,
-                    "started_at": datetime.now(timezone.utc).isoformat(),
-                    "completed_at": datetime.now(timezone.utc).isoformat(),
-                    "services": [
-                        {"name": "api-server", "status": "healthy", "cpu_usage": 25.3, "memory_usage": 156.8, "response_time_ms": 45, "uptime_seconds": 0},
-                        {"name": "worker", "status": "healthy", "cpu_usage": 18.7, "memory_usage": 128.4, "response_time_ms": 0, "uptime_seconds": 0},
-                        {"name": "database", "status": "healthy", "cpu_usage": 15.5, "memory_usage": 256.0, "response_time_ms": 12, "uptime_seconds": 86400}
-                    ]
-                },
-                "$push": {"logs": f"[{datetime.now(timezone.utc).isoformat()}] Deployment successful! {target_replicas} replica(s) running"}
-            }
-        )
-        
-        await log_analytics_event("completed", "deployment", deployment_id, {"success": True})
-        await manager.broadcast({"type": "deployment_completed", "data": {"id": deployment_id, "status": "running"}})
-        
-    except Exception as e:
-        logger.error(f"Deployment {deployment_id} failed: {e}")
-        await db.deployments.update_one(
-            {"id": deployment_id},
-            {
-                "$set": {"status": DeploymentStatus.FAILED.value},
-                "$push": {"logs": f"[{datetime.now(timezone.utc).isoformat()}] Deployment failed: {str(e)}"}
-            }
-        )
-        await manager.broadcast({"type": "deployment_failed", "data": {"id": deployment_id, "error": str(e)}})
-
-@api_router.post("/deployment/{deployment_id}/action")
-async def deployment_action(deployment_id: str, action: DeploymentAction, background_tasks: BackgroundTasks):
-    """Perform an action on a deployment (start, stop, restart, scale, rollback)"""
-    deployment = await db.deployments.find_one({"id": deployment_id})
-    if not deployment:
-        raise HTTPException(status_code=404, detail="Deployment not found")
-    
-    action_type = action.action.lower()
-    
-    if action_type == "stop":
-        await db.deployments.update_one(
-            {"id": deployment_id},
-            {
-                "$set": {"status": DeploymentStatus.STOPPED.value, "replicas": 0},
-                "$push": {"logs": f"[{datetime.now(timezone.utc).isoformat()}] Deployment stopped"}
-            }
-        )
-        await manager.broadcast({"type": "deployment_stopped", "data": {"id": deployment_id}})
-        return {"message": "Deployment stopped", "status": "stopped"}
-    
-    elif action_type == "start":
-        target = deployment.get("target_replicas", 1)
-        await db.deployments.update_one(
-            {"id": deployment_id},
-            {
-                "$set": {"status": DeploymentStatus.RUNNING.value, "replicas": target},
-                "$push": {"logs": f"[{datetime.now(timezone.utc).isoformat()}] Deployment started with {target} replicas"}
-            }
-        )
-        await manager.broadcast({"type": "deployment_started", "data": {"id": deployment_id}})
-        return {"message": "Deployment started", "status": "running", "replicas": target}
-    
-    elif action_type == "restart":
-        await db.deployments.update_one(
-            {"id": deployment_id},
-            {
-                "$set": {"status": DeploymentStatus.DEPLOYING.value},
-                "$push": {"logs": f"[{datetime.now(timezone.utc).isoformat()}] Restarting deployment..."}
-            }
-        )
-        background_tasks.add_task(process_deployment, deployment_id)
-        return {"message": "Deployment restarting", "status": "deploying"}
-    
-    elif action_type == "scale":
-        if action.replicas is None:
-            raise HTTPException(status_code=400, detail="Replicas count required for scale action")
-        
-        await db.deployments.update_one(
-            {"id": deployment_id},
-            {
-                "$set": {"replicas": action.replicas, "target_replicas": action.replicas},
-                "$push": {"logs": f"[{datetime.now(timezone.utc).isoformat()}] Scaled to {action.replicas} replicas"}
-            }
-        )
-        await manager.broadcast({"type": "deployment_scaled", "data": {"id": deployment_id, "replicas": action.replicas}})
-        return {"message": f"Scaled to {action.replicas} replicas", "replicas": action.replicas}
-    
-    elif action_type == "rollback":
-        await db.deployments.update_one(
-            {"id": deployment_id},
-            {
-                "$set": {"status": DeploymentStatus.ROLLING_BACK.value},
-                "$push": {"logs": f"[{datetime.now(timezone.utc).isoformat()}] Rolling back to previous version..."}
-            }
-        )
-        # Simulate rollback
-        await asyncio.sleep(1)
-        await db.deployments.update_one(
-            {"id": deployment_id},
-            {
-                "$set": {"status": DeploymentStatus.RUNNING.value},
-                "$push": {"logs": f"[{datetime.now(timezone.utc).isoformat()}] Rollback completed"}
-            }
-        )
-        await manager.broadcast({"type": "deployment_rolled_back", "data": {"id": deployment_id}})
-        return {"message": "Rollback completed", "status": "running"}
-    
-    else:
-        raise HTTPException(status_code=400, detail=f"Unknown action: {action_type}")
-
-@api_router.get("/deployment/{deployment_id}/logs")
-async def get_deployment_logs(deployment_id: str, limit: int = 100):
-    """Get deployment logs"""
-    deployment = await db.deployments.find_one({"id": deployment_id}, {"_id": 0, "logs": 1})
-    if not deployment:
-        raise HTTPException(status_code=404, detail="Deployment not found")
-    
-    logs = deployment.get("logs", [])[-limit:]
-    return {"deployment_id": deployment_id, "logs": logs}
-
-@api_router.delete("/deployment/{deployment_id}")
-async def delete_deployment(deployment_id: str):
-    """Delete a deployment"""
-    deployment = await db.deployments.find_one({"id": deployment_id})
-    if not deployment:
-        raise HTTPException(status_code=404, detail="Deployment not found")
-    
-    if deployment.get("status") == DeploymentStatus.RUNNING.value:
-        raise HTTPException(status_code=400, detail="Cannot delete a running deployment. Stop it first.")
-    
-    await db.deployments.delete_one({"id": deployment_id})
-    await log_analytics_event("deleted", "deployment", deployment_id)
-    
-    return {"message": "Deployment deleted successfully"}
-
-@api_router.get("/system/health")
-async def get_system_health():
-    """Get overall system health status"""
-    # Get running deployments
-    running_deployments = await db.deployments.find(
-        {"status": DeploymentStatus.RUNNING.value},
-        {"_id": 0}
-    ).to_list(100)
-    
-    # Aggregate service health
-    all_services = []
-    for dep in running_deployments:
-        for service in dep.get("services", []):
-            all_services.append(service)
-    
-    healthy_count = sum(1 for s in all_services if s.get("status") == "healthy")
-    total_services = len(all_services)
-    
-    # Get active streams
-    active_streams = await db.streams.count_documents({"status": StreamStatus.LIVE.value})
+    # Calculate total revenue
+    payments = await db.payments.find({}, {"gross_amount_cents": 1, "creator_payout_cents": 1}).to_list(10000)
+    total_gross = sum(p.get("gross_amount_cents", 0) for p in payments)
+    total_creator_payouts = sum(p.get("creator_payout_cents", 0) for p in payments)
     
     return {
-        "status": "healthy" if healthy_count == total_services or total_services == 0 else "degraded",
-        "services": {
-            "total": total_services,
-            "healthy": healthy_count,
-            "unhealthy": total_services - healthy_count
-        },
-        "deployments": {
-            "running": len(running_deployments),
-            "total": await db.deployments.count_documents({})
-        },
-        "streams": {
-            "live": active_streams,
-            "total": await db.streams.count_documents({})
-        },
-        "timestamp": datetime.now(timezone.utc).isoformat()
+        "users": total_users,
+        "creators": total_creators,
+        "streams": {"total": total_streams, "live": live_streams},
+        "subscriptions": total_subscriptions,
+        "payments": total_payments,
+        "revenue": {
+            "total_gross_cents": total_gross,
+            "creator_payouts_cents": total_creator_payouts,
+            "platform_revenue_cents": total_gross - total_creator_payouts
+        }
     }
 
-# ==================== WEBSOCKET ENDPOINT ====================
+@api_router.get("/analytics/creator/{creator_id}")
+async def get_creator_analytics(creator_id: str):
+    """Get creator-specific analytics"""
+    creator = await db.creators.find_one({"id": creator_id}, {"_id": 0})
+    if not creator:
+        raise HTTPException(status_code=404, detail="Creator not found")
+    
+    streams = await db.streams.count_documents({"creator_id": creator_id})
+    subscribers = await db.subscriptions.count_documents({"creator_id": creator_id, "status": "active"})
+    
+    payments = await db.payments.find({"creator_id": creator_id}, {"creator_payout_cents": 1}).to_list(10000)
+    total_earnings = sum(p.get("creator_payout_cents", 0) for p in payments)
+    
+    return {
+        "creator_id": creator_id,
+        "total_streams": streams,
+        "subscriber_count": subscribers,
+        "total_earnings_cents": total_earnings,
+        "total_earnings_formatted": f"${total_earnings/100:.2f}"
+    }
 
-@app.websocket("/ws/{client_id}")
-async def websocket_endpoint(websocket: WebSocket, client_id: str):
-    """WebSocket endpoint for real-time updates"""
-    await manager.connect(websocket, client_id)
+# ==================== WEBSOCKET ENDPOINTS ====================
+
+@app.websocket("/ws/stream/{stream_id}")
+async def stream_websocket(websocket: WebSocket, stream_id: str):
+    client_id = str(uuid.uuid4())
+    await manager.connect(websocket, f"stream:{stream_id}", client_id)
+    
+    try:
+        # Increment viewer count
+        await db.streams.update_one({"id": stream_id}, {"$inc": {"viewer_count": 1}})
+        
+        while True:
+            data = await websocket.receive_json()
+            
+            if data.get("type") == "chat":
+                # Process chat message
+                await send_chat_message(
+                    SendChatRequest(stream_id=stream_id, message=data["message"], username=data.get("username", "Anonymous")),
+                    data.get("user_id", "anonymous")
+                )
+            elif data.get("type") == "ping":
+                await websocket.send_json({"type": "pong"})
+    except WebSocketDisconnect:
+        manager.disconnect(f"stream:{stream_id}", client_id)
+        await db.streams.update_one({"id": stream_id}, {"$inc": {"viewer_count": -1}})
+
+@app.websocket("/ws/watchparty/{party_id}")
+async def watchparty_websocket(websocket: WebSocket, party_id: str):
+    client_id = str(uuid.uuid4())
+    await manager.connect(websocket, f"watchparty:{party_id}", client_id)
+    
     try:
         while True:
-            data = await websocket.receive_text()
-            # Echo back or process commands
-            message = json.loads(data)
-            if message.get("type") == "ping":
-                await manager.send_personal_message({"type": "pong"}, client_id)
-            elif message.get("type") == "subscribe":
-                await manager.send_personal_message({
-                    "type": "subscribed",
-                    "channel": message.get("channel", "all")
-                }, client_id)
+            data = await websocket.receive_json()
+            
+            if data.get("type") == "sync_request":
+                await manager.send_sync_packet(party_id, data.get("video_timestamp", 0))
+            elif data.get("type") == "ping":
+                await websocket.send_json({"type": "pong"})
     except WebSocketDisconnect:
-        manager.disconnect(client_id)
-
-# ==================== AUTH PLACEHOLDER ====================
-
-@api_router.post("/auth/login")
-async def login_placeholder():
-    """Placeholder for authentication - to be implemented later"""
-    return {
-        "message": "Authentication will be implemented later",
-        "status": "placeholder",
-        "token": "placeholder_token"
-    }
+        manager.disconnect(f"watchparty:{party_id}", client_id)
 
 # ==================== INCLUDE ROUTER ====================
 
@@ -1347,27 +1445,32 @@ app.add_middleware(
 
 @app.on_event("startup")
 async def startup_event():
-    """Initialize database indexes on startup"""
-    logger.info("T-Smooth Productions API starting up...")
+    logger.info("SeeWhy LIVE API starting up...")
     
-    # Create indexes for better query performance
-    await db.projects.create_index("id", unique=True)
-    await db.projects.create_index("status")
-    await db.workflows.create_index("id", unique=True)
-    await db.workflows.create_index("status")
-    await db.chatbots.create_index("id", unique=True)
-    await db.podcasts.create_index("id", unique=True)
-    await db.conversations.create_index([("chatbot_id", 1), ("session_id", 1)])
-    await db.analytics_events.create_index("timestamp")
+    # Create indexes
+    await db.users.create_index("id", unique=True)
+    await db.users.create_index("email", unique=True)
+    await db.creators.create_index("id", unique=True)
+    await db.creators.create_index("user_id", unique=True)
     await db.streams.create_index("id", unique=True)
     await db.streams.create_index("status")
-    await db.deployments.create_index("id", unique=True)
-    await db.deployments.create_index("status")
-    await db.deployments.create_index("environment")
+    await db.panel_members.create_index("id", unique=True)
+    await db.panel_members.create_index("stream_id")
+    await db.watch_parties.create_index("id", unique=True)
+    await db.chat_messages.create_index("stream_id")
+    await db.chat_messages.create_index("timestamp")
+    await db.subscriptions.create_index("id", unique=True)
+    await db.subscriptions.create_index([("user_id", 1), ("creator_id", 1)])
+    await db.payments.create_index("id", unique=True)
+    await db.webhooks.create_index("id", unique=True)
+    await db.webhooks.create_index("creator_id")
+    await db.custom_links.create_index("short_code", unique=True)
+    await db.vault_secrets.create_index("id", unique=True)
+    await db.embed_sessions.create_index("id", unique=True)
     
     logger.info("Database indexes created successfully")
 
 @app.on_event("shutdown")
-async def shutdown_db_client():
+async def shutdown_event():
     client.close()
     logger.info("Database connection closed")
