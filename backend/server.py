@@ -227,7 +227,7 @@ Return JSON only: {"flagged": boolean, "severity": "low"|"medium"|"high", "categ
                 result = json.loads(json_match.group())
             else:
                 result = {"flagged": False, "severity": "low", "categories": [], "reasoning": "No issues found"}
-        except:
+        except Exception:
             result = {"flagged": False, "severity": "low", "categories": [], "reasoning": response}
         
         # Log moderation event
