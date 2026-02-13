@@ -537,7 +537,7 @@ class ConnectionManager:
             for ws in self.active_connections[room_id].values():
                 try:
                     await ws.send_json(message)
-                except:
+                except Exception:
                     pass
     
     async def send_sync_packet(self, party_id: str, video_timestamp: float):
