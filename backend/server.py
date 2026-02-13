@@ -180,7 +180,7 @@ class AIToolsWrapper:
                     {"role": "system", "content": compressed},
                     messages[-1]
                 ]
-                logger.info(f"LLMLingua compressed context by ~50%")
+                logger.info("LLMLingua compressed context by ~50%")
             
             session_id = str(uuid.uuid4())
             system_msg = messages[0].get("content", "") if messages and messages[0].get("role") == "system" else ""
