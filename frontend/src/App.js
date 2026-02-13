@@ -5,49 +5,12 @@ import axios from "axios";
 import { Toaster } from "@/components/ui/sonner";
 import { toast } from "sonner";
 import {
-  LayoutDashboard,
-  Workflow,
-  Bot,
-  Mic,
-  FolderKanban,
-  BarChart3,
-  Settings,
-  Menu,
-  X,
-  Play,
-  Plus,
-  Loader2,
-  CheckCircle,
-  XCircle,
-  Clock,
-  MessageSquare,
-  Send,
-  Trash2,
-  Edit,
-  Eye,
-  Zap,
-  Activity,
-  TrendingUp,
-  Users,
-  Radio,
-  Sparkles,
-  Video,
-  Server,
-  Square,
-  RotateCcw,
-  ArrowUpDown,
-  Tv,
-  Globe,
-  Youtube,
-  Circle,
-  Pause,
-  StopCircle,
-  RefreshCw,
-  Terminal,
-  Cpu,
-  HardDrive,
-  Wifi,
-  WifiOff
+  LayoutDashboard, Video, Users, MessageSquare, CreditCard, Link2, Settings,
+  Menu, X, Play, Plus, Loader2, CheckCircle, XCircle, Clock, Send, Trash2,
+  Edit, Eye, Zap, Activity, TrendingUp, Radio, Sparkles, Globe, Youtube,
+  Circle, Pause, StopCircle, RefreshCw, DollarSign, QrCode, Shield, Bot,
+  Languages, Tv, Facebook, ExternalLink, Copy, Lock, Unlock, Crown, Star,
+  Award, Mic, MicOff, VideoOff, UserPlus, LogOut, BarChart3, Webhook
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from "@/components/ui/card";
@@ -62,71 +25,115 @@ import { Label } from "@/components/ui/label";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
-const WS_URL = BACKEND_URL.replace('https://', 'wss://').replace('http://', 'ws://');
 
 // API Service
 const api = {
-  // Projects
-  getProjects: () => axios.get(`${API}/projects`),
-  getProject: (id) => axios.get(`${API}/projects/${id}`),
-  createProject: (data) => axios.post(`${API}/projects`, data),
-  updateProject: (id, data) => axios.put(`${API}/projects/${id}`, data),
-  deleteProject: (id) => axios.delete(`${API}/projects/${id}`),
+  // Platform
+  getHealth: () => axios.get(`${API}/health`),
+  getTiers: () => axios.get(`${API}/tiers`),
   
-  // Workflows
-  executeWorkflow: (data) => axios.post(`${API}/workflow/execute`, data),
-  getWorkflow: (id) => axios.get(`${API}/workflow/${id}`),
-  getWorkflows: () => axios.get(`${API}/workflows`),
+  // Users & Creators
+  createUser: (email, username) => axios.post(`${API}/users?email=${email}&username=${username}`),
+  getUser: (id) => axios.get(`${API}/users/${id}`),
+  createCreator: (userId, displayName, bio) => axios.post(`${API}/creators?user_id=${userId}&display_name=${displayName}&bio=${bio}`),
+  getCreator: (id) => axios.get(`${API}/creators/${id}`),
+  getCreators: () => axios.get(`${API}/creators`),
   
-  // Chatbots
-  createChatbot: (data) => axios.post(`${API}/chatbot/create`, data),
-  getChatbots: () => axios.get(`${API}/chatbots`),
-  getChatbot: (id) => axios.get(`${API}/chatbot/${id}`),
-  sendChatMessage: (data) => axios.post(`${API}/chatbot/message`, data),
-  getChatbotConversations: (id) => axios.get(`${API}/chatbot/${id}/conversations`),
+  // Streams
+  createStream: (creatorId, data) => axios.post(`${API}/streams?creator_id=${creatorId}`, data),
+  getStreams: (status) => axios.get(`${API}/streams`, { params: { status } }),
+  getStream: (id) => axios.get(`${API}/streams/${id}`),
+  startStream: (id) => axios.post(`${API}/streams/${id}/start`),
+  endStream: (id) => axios.post(`${API}/streams/${id}/end`),
   
-  // Podcasts
-  generatePodcast: (data) => axios.post(`${API}/podcast/generate`, data),
-  getPodcasts: () => axios.get(`${API}/podcasts`),
-  getPodcast: (id) => axios.get(`${API}/podcast/${id}`),
+  // Panels (20-person stages)
+  joinPanel: (data) => axios.post(`${API}/panels/join`, data),
+  getPanelMembers: (streamId) => axios.get(`${API}/panels/${streamId}/members`),
+  leavePanel: (memberId) => axios.post(`${API}/panels/${memberId}/leave`),
+  addRTMPDestination: (memberId, data) => axios.post(`${API}/panels/${memberId}/rtmp-destinations`, data),
+  startRTMPFanout: (memberId, destId) => axios.post(`${API}/panels/${memberId}/rtmp-destinations/${destId}/start`),
+  stopRTMPFanout: (memberId, destId) => axios.post(`${API}/panels/${memberId}/rtmp-destinations/${destId}/stop`),
+  
+  // Watch Parties
+  createWatchParty: (hostId, data) => axios.post(`${API}/watch-parties?host_id=${hostId}`, data),
+  getWatchParty: (id) => axios.get(`${API}/watch-parties/${id}`),
+  joinWatchParty: (partyId, userId) => axios.post(`${API}/watch-parties/${partyId}/join?user_id=${userId}`),
+  broadcastSync: (partyId, timestamp) => axios.post(`${API}/watch-parties/${partyId}/sync?video_timestamp=${timestamp}`),
+  
+  // Chat
+  sendChat: (userId, data) => axios.post(`${API}/chat/send?user_id=${userId}`, data),
+  getChatHistory: (streamId) => axios.get(`${API}/chat/${streamId}`),
+  translateMessage: (msgId, lang) => axios.post(`${API}/chat/${msgId}/translate?target_language=${lang}`),
+  askSwanyBot: (streamId, question) => axios.post(`${API}/chat/swanybot?stream_id=${streamId}&question=${question}`),
+  
+  // Subscriptions & Payments
+  createSubscription: (userId, data) => axios.post(`${API}/subscriptions?user_id=${userId}`, data),
+  getUserSubscriptions: (userId) => axios.get(`${API}/subscriptions/user/${userId}`),
+  getCreatorSubscribers: (creatorId) => axios.get(`${API}/subscriptions/creator/${creatorId}`),
+  unlockStream: (userId, data) => axios.post(`${API}/payments/unlock?user_id=${userId}`, data),
+  getPaymentLinks: (creatorId, amount) => axios.get(`${API}/creators/${creatorId}/payment-links`, { params: { amount } }),
+  
+  // Embeds
+  createEmbedSession: (streamId) => axios.post(`${API}/embed/session?stream_id=${streamId}`),
+  embedHeartbeat: (sessionId, watchTime) => axios.post(`${API}/embed/session/${sessionId}/heartbeat?watch_time=${watchTime}`),
+  getEmbedInfo: (streamId) => axios.get(`${API}/embed/${streamId}`),
+  
+  // Webhooks
+  createWebhook: (creatorId, data) => axios.post(`${API}/webhooks?creator_id=${creatorId}`, data),
+  getWebhooks: (creatorId) => axios.get(`${API}/webhooks/${creatorId}`),
+  deleteWebhook: (id) => axios.delete(`${API}/webhooks/${id}`),
+  getWebhookEvents: () => axios.get(`${API}/webhooks/events/list`),
+  
+  // Custom Links & QR
+  generateLink: (creatorId, data) => axios.post(`${API}/links?creator_id=${creatorId}`, data),
+  resolveLink: (code) => axios.get(`${API}/links/${code}`),
+  getQRCode: (code) => `${API}/links/${code}/qr`,
+  getCreatorLinks: (creatorId) => axios.get(`${API}/creators/${creatorId}/links`),
+  
+  // Vault Pro
+  storeSecret: (userId, data) => axios.post(`${API}/vault/secrets?user_id=${userId}`, data),
+  getSecrets: (userId) => axios.get(`${API}/vault/secrets?user_id=${userId}`),
+  
+  // AI Tools
+  aiChat: (messages, compress) => axios.post(`${API}/ai/chat?compress=${compress}`, messages),
+  aiModerate: (content, userId) => axios.post(`${API}/ai/moderate?content=${content}&user_id=${userId}`),
+  getLanguages: () => axios.get(`${API}/ai/languages`),
   
   // Analytics
-  getStats: () => axios.get(`${API}/analytics/stats`),
-  getEvents: () => axios.get(`${API}/analytics/events`),
-  
-  // Streaming
-  getStreams: () => axios.get(`${API}/streams`),
-  getStream: (id) => axios.get(`${API}/stream/${id}`),
-  createStream: (data) => axios.post(`${API}/streams`, data),
-  updateStream: (id, data) => axios.put(`${API}/stream/${id}`, data),
-  startStream: (id) => axios.post(`${API}/stream/${id}/start`),
-  stopStream: (id) => axios.post(`${API}/stream/${id}/stop`),
-  deleteStream: (id) => axios.delete(`${API}/stream/${id}`),
-  
-  // Deployments
-  getDeployments: () => axios.get(`${API}/deployments`),
-  getDeployment: (id) => axios.get(`${API}/deployment/${id}`),
-  createDeployment: (data) => axios.post(`${API}/deployments`, data),
-  deploymentAction: (id, data) => axios.post(`${API}/deployment/${id}/action`, data),
-  getDeploymentLogs: (id) => axios.get(`${API}/deployment/${id}/logs`),
-  deleteDeployment: (id) => axios.delete(`${API}/deployment/${id}`),
-  getSystemHealth: () => axios.get(`${API}/system/health`),
+  getPlatformAnalytics: () => axios.get(`${API}/analytics/platform`),
+  getCreatorAnalytics: (id) => axios.get(`${API}/analytics/creator/${id}`),
 };
 
 // Navigation Items
 const navItems = [
   { path: "/", label: "Dashboard", icon: LayoutDashboard },
-  { path: "/workflows", label: "AI Workflows", icon: Workflow },
-  { path: "/chatbots", label: "Chatbots", icon: Bot },
-  { path: "/podcasts", label: "Podcast Studio", icon: Mic },
-  { path: "/streaming", label: "Streaming", icon: Video },
-  { path: "/deployments", label: "Deployments", icon: Server },
-  { path: "/projects", label: "Projects", icon: FolderKanban },
-  { path: "/analytics", label: "Analytics", icon: BarChart3 },
+  { path: "/streams", label: "Live Streams", icon: Video },
+  { path: "/panels", label: "Panels (20)", icon: Users },
+  { path: "/chat", label: "Chat & AI", icon: MessageSquare },
+  { path: "/monetization", label: "Monetization", icon: DollarSign },
+  { path: "/links", label: "Links & QR", icon: Link2 },
+  { path: "/webhooks", label: "Webhooks", icon: Webhook },
+  { path: "/vault", label: "Vault Pro", icon: Shield },
 ];
+
+// Tier Colors
+const tierColors = {
+  free: "bg-slate-100 text-slate-700",
+  silver: "bg-slate-200 text-slate-800",
+  gold: "bg-yellow-100 text-yellow-800",
+  platinum: "bg-purple-100 text-purple-800"
+};
+
+const tierIcons = {
+  free: null,
+  silver: Star,
+  gold: Crown,
+  platinum: Award
+};
 
 // Sidebar Component
 const Sidebar = ({ isOpen, setIsOpen }) => {
@@ -134,41 +141,26 @@ const Sidebar = ({ isOpen, setIsOpen }) => {
 
   return (
     <>
-      {/* Mobile overlay */}
       {isOpen && (
-        <div
-          className="fixed inset-0 bg-black/50 z-40 lg:hidden"
-          onClick={() => setIsOpen(false)}
-        />
+        <div className="fixed inset-0 bg-black/50 z-40 lg:hidden" onClick={() => setIsOpen(false)} />
       )}
-
-      {/* Sidebar */}
-      <aside
-        className={`fixed top-0 left-0 z-50 h-full w-64 bg-gradient-to-b from-slate-900 to-slate-800 transform transition-transform duration-300 ease-in-out lg:translate-x-0 ${
-          isOpen ? "translate-x-0" : "-translate-x-full"
-        }`}
-      >
+      <aside className={`fixed top-0 left-0 z-50 h-full w-64 bg-gradient-to-b from-indigo-950 to-purple-900 transform transition-transform duration-300 ease-in-out lg:translate-x-0 ${isOpen ? "translate-x-0" : "-translate-x-full"}`}>
         <div className="flex flex-col h-full">
-          {/* Logo */}
-          <div className="flex items-center justify-between p-4 border-b border-slate-700">
+          <div className="flex items-center justify-between p-4 border-b border-indigo-800">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-lg bg-gradient-to-br from-violet-500 to-purple-600 flex items-center justify-center">
-                <Zap className="w-6 h-6 text-white" />
+              <div className="w-10 h-10 rounded-lg bg-gradient-to-br from-pink-500 to-purple-600 flex items-center justify-center">
+                <Video className="w-6 h-6 text-white" />
               </div>
               <div>
-                <h1 className="text-lg font-bold text-white">T-Smooth</h1>
-                <p className="text-xs text-slate-400">Productions</p>
+                <h1 className="text-lg font-bold text-white">SeeWhy LIVE</h1>
+                <p className="text-xs text-indigo-300">SwanyThree Platform</p>
               </div>
             </div>
-            <button
-              className="lg:hidden text-slate-400 hover:text-white"
-              onClick={() => setIsOpen(false)}
-            >
+            <button className="lg:hidden text-indigo-300 hover:text-white" onClick={() => setIsOpen(false)}>
               <X className="w-5 h-5" />
             </button>
           </div>
 
-          {/* Navigation */}
           <nav className="flex-1 p-4 space-y-2">
             {navItems.map((item) => {
               const Icon = item.icon;
@@ -179,11 +171,11 @@ const Sidebar = ({ isOpen, setIsOpen }) => {
                   to={item.path}
                   className={`flex items-center gap-3 px-4 py-3 rounded-lg transition-all duration-200 ${
                     isActive
-                      ? "bg-violet-600 text-white shadow-lg shadow-violet-500/30"
-                      : "text-slate-300 hover:bg-slate-700/50 hover:text-white"
+                      ? "bg-pink-600 text-white shadow-lg shadow-pink-500/30"
+                      : "text-indigo-200 hover:bg-indigo-800/50 hover:text-white"
                   }`}
                   onClick={() => setIsOpen(false)}
-                  data-testid={`nav-${item.label.toLowerCase().replace(/\s+/g, '-')}`}
+                  data-testid={`nav-${item.label.toLowerCase().replace(/[^a-z0-9]/g, '-')}`}
                 >
                   <Icon className="w-5 h-5" />
                   <span className="font-medium">{item.label}</span>
@@ -192,16 +184,12 @@ const Sidebar = ({ isOpen, setIsOpen }) => {
             })}
           </nav>
 
-          {/* Footer */}
-          <div className="p-4 border-t border-slate-700">
-            <div className="flex items-center gap-3 px-4 py-3 rounded-lg bg-slate-700/30">
-              <div className="w-8 h-8 rounded-full bg-gradient-to-br from-emerald-400 to-cyan-500 flex items-center justify-center">
-                <span className="text-sm font-bold text-white">TS</span>
-              </div>
-              <div>
-                <p className="text-sm font-medium text-white">Enterprise</p>
-                <p className="text-xs text-slate-400">v1.0.0</p>
-              </div>
+          <div className="p-4 border-t border-indigo-800">
+            <div className="flex items-center gap-3 px-4 py-3 rounded-lg bg-indigo-800/30">
+              <Badge className="bg-gradient-to-r from-yellow-400 to-orange-500 text-black">
+                90/10 Split
+              </Badge>
+              <span className="text-xs text-indigo-300">Creator-First</span>
             </div>
           </div>
         </div>
@@ -215,18 +203,14 @@ const Header = ({ setIsSidebarOpen }) => {
   return (
     <header className="sticky top-0 z-30 bg-white/80 dark:bg-slate-900/80 backdrop-blur-md border-b border-slate-200 dark:border-slate-700">
       <div className="flex items-center justify-between px-4 py-3">
-        <button
-          className="lg:hidden p-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
-          onClick={() => setIsSidebarOpen(true)}
-          data-testid="mobile-menu-button"
-        >
+        <button className="lg:hidden p-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800" onClick={() => setIsSidebarOpen(true)} data-testid="mobile-menu-button">
           <Menu className="w-5 h-5" />
         </button>
         <div className="flex-1" />
         <div className="flex items-center gap-3">
-          <Badge variant="outline" className="hidden sm:flex gap-1 bg-emerald-50 text-emerald-700 border-emerald-200">
-            <Activity className="w-3 h-3" />
-            System Online
+          <Badge variant="outline" className="hidden sm:flex gap-1 bg-pink-50 text-pink-700 border-pink-200">
+            <Circle className="w-2 h-2 fill-pink-500 text-pink-500" />
+            Platform Active
           </Badge>
         </div>
       </div>
@@ -236,18 +220,18 @@ const Header = ({ setIsSidebarOpen }) => {
 
 // Dashboard Page
 const Dashboard = () => {
-  const [stats, setStats] = useState(null);
+  const [analytics, setAnalytics] = useState(null);
+  const [tiers, setTiers] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [recentWorkflows, setRecentWorkflows] = useState([]);
 
   const loadData = useCallback(async () => {
     try {
-      const [statsRes, workflowsRes] = await Promise.all([
-        api.getStats(),
-        api.getWorkflows()
+      const [analyticsRes, tiersRes] = await Promise.all([
+        api.getPlatformAnalytics(),
+        api.getTiers()
       ]);
-      setStats(statsRes.data);
-      setRecentWorkflows(workflowsRes.data.slice(0, 5));
+      setAnalytics(analyticsRes.data);
+      setTiers(tiersRes.data);
     } catch (error) {
       console.error("Error loading dashboard:", error);
     } finally {
@@ -255,86 +239,161 @@ const Dashboard = () => {
     }
   }, []);
 
-  useEffect(() => {
-    loadData();
-  }, [loadData]);
+  useEffect(() => { loadData(); }, [loadData]);
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center h-64">
-        <Loader2 className="w-8 h-8 animate-spin text-violet-500" />
-      </div>
-    );
+    return <div className="flex items-center justify-center h-64"><Loader2 className="w-8 h-8 animate-spin text-pink-500" /></div>;
   }
-
-  const statCards = [
-    { label: "Projects", value: stats?.total_projects || 0, icon: FolderKanban, color: "from-blue-500 to-cyan-500" },
-    { label: "Workflows", value: stats?.total_workflows || 0, icon: Workflow, color: "from-violet-500 to-purple-500" },
-    { label: "Chatbots", value: stats?.total_chatbots || 0, icon: Bot, color: "from-emerald-500 to-teal-500" },
-    { label: "Podcasts", value: stats?.total_podcasts || 0, icon: Mic, color: "from-orange-500 to-red-500" },
-  ];
 
   return (
     <div className="space-y-6" data-testid="dashboard-page">
       <div>
-        <h1 className="text-3xl font-bold text-slate-900 dark:text-white">Dashboard</h1>
-        <p className="text-slate-500 dark:text-slate-400 mt-1">Welcome to T-Smooth Productions Platform</p>
+        <h1 className="text-3xl font-bold bg-gradient-to-r from-pink-600 to-purple-600 bg-clip-text text-transparent">SeeWhy LIVE Dashboard</h1>
+        <p className="text-slate-500 mt-1">SwanyThree Ultimate Streaming Platform</p>
       </div>
 
       {/* Stats Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {statCards.map((stat) => {
-          const Icon = stat.icon;
-          return (
-            <Card key={stat.label} className="relative overflow-hidden" data-testid={`stat-${stat.label.toLowerCase()}`}>
-              <CardContent className="p-6">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <p className="text-sm text-slate-500 dark:text-slate-400">{stat.label}</p>
-                    <p className="text-3xl font-bold mt-1">{stat.value}</p>
-                  </div>
-                  <div className={`w-12 h-12 rounded-xl bg-gradient-to-br ${stat.color} flex items-center justify-center`}>
-                    <Icon className="w-6 h-6 text-white" />
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-          );
-        })}
+        <Card className="border-pink-200 bg-gradient-to-br from-pink-50 to-white">
+          <CardContent className="p-6">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm text-pink-600">Live Streams</p>
+                <p className="text-3xl font-bold">{analytics?.streams?.live || 0}</p>
+              </div>
+              <div className="w-12 h-12 rounded-xl bg-pink-500 flex items-center justify-center">
+                <Radio className="w-6 h-6 text-white animate-pulse" />
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="border-purple-200 bg-gradient-to-br from-purple-50 to-white">
+          <CardContent className="p-6">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm text-purple-600">Total Creators</p>
+                <p className="text-3xl font-bold">{analytics?.creators || 0}</p>
+              </div>
+              <div className="w-12 h-12 rounded-xl bg-purple-500 flex items-center justify-center">
+                <Users className="w-6 h-6 text-white" />
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="border-emerald-200 bg-gradient-to-br from-emerald-50 to-white">
+          <CardContent className="p-6">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm text-emerald-600">Creator Payouts</p>
+                <p className="text-3xl font-bold">${((analytics?.revenue?.creator_payouts_cents || 0) / 100).toFixed(2)}</p>
+              </div>
+              <div className="w-12 h-12 rounded-xl bg-emerald-500 flex items-center justify-center">
+                <DollarSign className="w-6 h-6 text-white" />
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="border-blue-200 bg-gradient-to-br from-blue-50 to-white">
+          <CardContent className="p-6">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm text-blue-600">Active Subs</p>
+                <p className="text-3xl font-bold">{analytics?.subscriptions || 0}</p>
+              </div>
+              <div className="w-12 h-12 rounded-xl bg-blue-500 flex items-center justify-center">
+                <Crown className="w-6 h-6 text-white" />
+              </div>
+            </div>
+          </CardContent>
+        </Card>
       </div>
 
-      {/* Quick Actions & Recent Activity */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      {/* Revenue Split Showcase */}
+      <Card className="border-2 border-yellow-400 bg-gradient-to-r from-yellow-50 to-orange-50">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <Sparkles className="w-5 h-5 text-yellow-500" />
+            90/10 Creator-First Revenue Split
+          </CardTitle>
+          <CardDescription>Creators keep 90% of all subscription and payment revenue</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <div className="flex items-center gap-4">
+            <div className="flex-1">
+              <div className="flex justify-between mb-2">
+                <span className="text-sm font-medium text-emerald-600">Creator: 90%</span>
+                <span className="text-sm font-medium text-slate-500">Platform: 10%</span>
+              </div>
+              <Progress value={90} className="h-4 bg-slate-200" />
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Subscription Tiers */}
+      <Card>
+        <CardHeader>
+          <CardTitle>Subscription Tiers</CardTitle>
+          <CardDescription>Flexible pricing with creator-first payouts</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+            {tiers.map((tier) => {
+              const TierIcon = tierIcons[tier.tier];
+              return (
+                <div key={tier.tier} className={`p-4 rounded-lg border ${tier.tier === 'gold' ? 'border-yellow-400 bg-yellow-50' : 'border-slate-200'}`}>
+                  <div className="flex items-center gap-2 mb-2">
+                    {TierIcon && <TierIcon className="w-5 h-5 text-yellow-500" />}
+                    <span className="font-bold capitalize">{tier.tier}</span>
+                  </div>
+                  <p className="text-2xl font-bold">${tier.price}<span className="text-sm text-slate-500">/mo</span></p>
+                  <div className="mt-2 text-xs space-y-1">
+                    <p className="text-emerald-600">Creator gets: ${tier.creator_payout.toFixed(2)}</p>
+                    <p className="text-slate-400">Platform fee: ${tier.platform_fee.toFixed(2)}</p>
+                  </div>
+                  <div className="mt-3 text-xs text-slate-500">
+                    <p>• {tier.features.max_resolution}</p>
+                    <p>• {tier.features.panel_guests} panel guests</p>
+                    <p>• {tier.features.rtmp_destinations} RTMP destinations</p>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Quick Actions */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
-              <Sparkles className="w-5 h-5 text-violet-500" />
+              <Zap className="w-5 h-5 text-pink-500" />
               Quick Actions
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
-            <Link to="/workflows">
-              <Button className="w-full justify-start gap-2" variant="outline" data-testid="quick-action-workflow">
-                <Workflow className="w-4 h-4" />
-                Execute AI Workflow
+            <Link to="/streams">
+              <Button className="w-full justify-start gap-2 bg-pink-500 hover:bg-pink-600" data-testid="quick-create-stream">
+                <Video className="w-4 h-4" /> Create Stream
               </Button>
             </Link>
-            <Link to="/chatbots">
-              <Button className="w-full justify-start gap-2" variant="outline" data-testid="quick-action-chatbot">
-                <Bot className="w-4 h-4" />
-                Create Chatbot
+            <Link to="/panels">
+              <Button className="w-full justify-start gap-2" variant="outline" data-testid="quick-join-panel">
+                <Users className="w-4 h-4" /> Join Panel (20 guests)
               </Button>
             </Link>
-            <Link to="/podcasts">
-              <Button className="w-full justify-start gap-2" variant="outline" data-testid="quick-action-podcast">
-                <Mic className="w-4 h-4" />
-                Generate Podcast
+            <Link to="/monetization">
+              <Button className="w-full justify-start gap-2" variant="outline" data-testid="quick-monetization">
+                <DollarSign className="w-4 h-4" /> Set Up Monetization
               </Button>
             </Link>
-            <Link to="/projects">
-              <Button className="w-full justify-start gap-2" variant="outline" data-testid="quick-action-project">
-                <FolderKanban className="w-4 h-4" />
-                New Project
+            <Link to="/vault">
+              <Button className="w-full justify-start gap-2" variant="outline" data-testid="quick-vault">
+                <Shield className="w-4 h-4" /> Vault Pro Secrets
               </Button>
             </Link>
           </CardContent>
@@ -343,1286 +402,46 @@ const Dashboard = () => {
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
-              <Activity className="w-5 h-5 text-emerald-500" />
-              Recent Workflows
+              <Bot className="w-5 h-5 text-purple-500" />
+              SwanyThree Ecosystem
             </CardTitle>
           </CardHeader>
-          <CardContent>
-            <ScrollArea className="h-[200px]">
-              {recentWorkflows.length === 0 ? (
-                <p className="text-slate-500 text-center py-8">No workflows yet</p>
-              ) : (
-                <div className="space-y-3">
-                  {recentWorkflows.map((workflow) => (
-                    <div key={workflow.id} className="flex items-center justify-between p-3 rounded-lg bg-slate-50 dark:bg-slate-800">
-                      <div className="flex items-center gap-3">
-                        <StatusIcon status={workflow.status} />
-                        <div>
-                          <p className="font-medium text-sm">{workflow.name}</p>
-                          <p className="text-xs text-slate-500">
-                            {new Date(workflow.created_at).toLocaleDateString()}
-                          </p>
-                        </div>
-                      </div>
-                      <Badge variant={workflow.status === "completed" ? "default" : workflow.status === "failed" ? "destructive" : "secondary"}>
-                        {workflow.status}
-                      </Badge>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </ScrollArea>
+          <CardContent className="space-y-3">
+            <div className="p-3 rounded-lg bg-purple-50 border border-purple-200">
+              <div className="flex items-center gap-2 mb-1">
+                <Shield className="w-4 h-4 text-purple-600" />
+                <span className="font-medium">Vault Pro</span>
+              </div>
+              <p className="text-xs text-purple-600">AES-256-GCM encrypted API key storage</p>
+            </div>
+            <div className="p-3 rounded-lg bg-blue-50 border border-blue-200">
+              <div className="flex items-center gap-2 mb-1">
+                <Sparkles className="w-4 h-4 text-blue-600" />
+                <span className="font-medium">AI Tools Wrapper Pro</span>
+              </div>
+              <p className="text-xs text-blue-600">LLMLingua + OpenRouter (50% token savings)</p>
+            </div>
+            <div className="p-3 rounded-lg bg-pink-50 border border-pink-200">
+              <div className="flex items-center gap-2 mb-1">
+                <Bot className="w-4 h-4 text-pink-600" />
+                <span className="font-medium">SwanyBot Pro Ultimate</span>
+              </div>
+              <p className="text-xs text-pink-600">AI moderation & chat assistant</p>
+            </div>
           </CardContent>
         </Card>
       </div>
-
-      {/* Platform Stats */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <TrendingUp className="w-5 h-5 text-blue-500" />
-            Platform Overview
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-6">
-            <div className="text-center">
-              <p className="text-2xl font-bold text-emerald-500">{stats?.workflows_completed || 0}</p>
-              <p className="text-sm text-slate-500">Completed Workflows</p>
-            </div>
-            <div className="text-center">
-              <p className="text-2xl font-bold text-red-500">{stats?.workflows_failed || 0}</p>
-              <p className="text-sm text-slate-500">Failed Workflows</p>
-            </div>
-            <div className="text-center">
-              <p className="text-2xl font-bold text-blue-500">{stats?.total_conversations || 0}</p>
-              <p className="text-sm text-slate-500">Conversations</p>
-            </div>
-            <div className="text-center">
-              <p className="text-2xl font-bold text-violet-500">
-                {stats?.total_workflows > 0 ? Math.round((stats?.workflows_completed / stats?.total_workflows) * 100) : 0}%
-              </p>
-              <p className="text-sm text-slate-500">Success Rate</p>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
     </div>
   );
 };
 
-// Status Icon Component
-const StatusIcon = ({ status }) => {
-  switch (status) {
-    case "completed":
-      return <CheckCircle className="w-5 h-5 text-emerald-500" />;
-    case "failed":
-      return <XCircle className="w-5 h-5 text-red-500" />;
-    case "running":
-      return <Loader2 className="w-5 h-5 text-blue-500 animate-spin" />;
-    default:
-      return <Clock className="w-5 h-5 text-slate-400" />;
-  }
-};
-
-// Workflows Page
-const WorkflowsPage = () => {
-  const [workflows, setWorkflows] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [executing, setExecuting] = useState(false);
-  const [showDialog, setShowDialog] = useState(false);
-  const [selectedWorkflow, setSelectedWorkflow] = useState(null);
-  const [formData, setFormData] = useState({
-    name: "",
-    prompt: "",
-    model: "claude-sonnet-4-20250514"
-  });
-
-  const loadWorkflows = useCallback(async () => {
-    try {
-      const res = await api.getWorkflows();
-      setWorkflows(res.data);
-    } catch (error) {
-      toast.error("Failed to load workflows");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    loadWorkflows();
-  }, [loadWorkflows]);
-
-  const handleExecute = async () => {
-    if (!formData.name || !formData.prompt) {
-      toast.error("Please fill in all fields");
-      return;
-    }
-
-    setExecuting(true);
-    try {
-      const res = await api.executeWorkflow(formData);
-      toast.success("Workflow started!");
-      setShowDialog(false);
-      setFormData({ name: "", prompt: "", model: "claude-3-5-sonnet-20241022" });
-      
-      // Poll for result
-      pollWorkflowStatus(res.data.workflow_id);
-    } catch (error) {
-      toast.error("Failed to execute workflow");
-    } finally {
-      setExecuting(false);
-    }
-  };
-
-  const pollWorkflowStatus = async (workflowId) => {
-    const maxAttempts = 30;
-    let attempts = 0;
-    
-    const poll = async () => {
-      try {
-        const res = await api.getWorkflow(workflowId);
-        if (res.data.status === "completed" || res.data.status === "failed") {
-          loadWorkflows();
-          if (res.data.status === "completed") {
-            toast.success("Workflow completed!");
-          } else {
-            toast.error("Workflow failed");
-          }
-          return;
-        }
-        
-        attempts++;
-        if (attempts < maxAttempts) {
-          setTimeout(poll, 2000);
-        }
-      } catch (error) {
-        console.error("Error polling workflow:", error);
-      }
-    };
-    
-    poll();
-  };
-
-  const viewWorkflowResult = async (workflow) => {
-    try {
-      const res = await api.getWorkflow(workflow.id);
-      setSelectedWorkflow(res.data);
-    } catch (error) {
-      toast.error("Failed to load workflow details");
-    }
-  };
-
-  return (
-    <div className="space-y-6" data-testid="workflows-page">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-3xl font-bold text-slate-900 dark:text-white">AI Workflows</h1>
-          <p className="text-slate-500 dark:text-slate-400 mt-1">Execute AI-powered workflow automation</p>
-        </div>
-        <Dialog open={showDialog} onOpenChange={setShowDialog}>
-          <DialogTrigger asChild>
-            <Button className="gap-2" data-testid="execute-workflow-btn">
-              <Play className="w-4 h-4" />
-              Execute Workflow
-            </Button>
-          </DialogTrigger>
-          <DialogContent className="sm:max-w-[500px]">
-            <DialogHeader>
-              <DialogTitle>Execute AI Workflow</DialogTitle>
-              <DialogDescription>
-                Create and execute a new AI-powered workflow using Claude
-              </DialogDescription>
-            </DialogHeader>
-            <div className="space-y-4 py-4">
-              <div className="space-y-2">
-                <Label>Workflow Name</Label>
-                <Input
-                  placeholder="e.g., Content Analysis"
-                  value={formData.name}
-                  onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                  data-testid="workflow-name-input"
-                />
-              </div>
-              <div className="space-y-2">
-                <Label>Prompt / Task Description</Label>
-                <Textarea
-                  placeholder="Describe what you want the AI to do..."
-                  rows={4}
-                  value={formData.prompt}
-                  onChange={(e) => setFormData({ ...formData, prompt: e.target.value })}
-                  data-testid="workflow-prompt-input"
-                />
-              </div>
-              <div className="space-y-2">
-                <Label>Model</Label>
-                <Select value={formData.model} onValueChange={(v) => setFormData({ ...formData, model: v })}>
-                  <SelectTrigger data-testid="workflow-model-select">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="claude-sonnet-4-20250514">Claude Sonnet 4.5</SelectItem>
-                    <SelectItem value="claude-opus-4-20250514">Claude Opus 4</SelectItem>
-                    <SelectItem value="claude-haiku-4-20250514">Claude Haiku 4</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-            <DialogFooter>
-              <Button variant="outline" onClick={() => setShowDialog(false)}>Cancel</Button>
-              <Button onClick={handleExecute} disabled={executing} data-testid="submit-workflow-btn">
-                {executing ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Play className="w-4 h-4 mr-2" />}
-                Execute
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
-      </div>
-
-      {loading ? (
-        <div className="flex items-center justify-center h-64">
-          <Loader2 className="w-8 h-8 animate-spin text-violet-500" />
-        </div>
-      ) : workflows.length === 0 ? (
-        <Card>
-          <CardContent className="flex flex-col items-center justify-center py-12">
-            <Workflow className="w-12 h-12 text-slate-300 mb-4" />
-            <p className="text-slate-500">No workflows yet</p>
-            <p className="text-sm text-slate-400">Execute your first AI workflow</p>
-          </CardContent>
-        </Card>
-      ) : (
-        <div className="grid gap-4">
-          {workflows.map((workflow) => (
-            <Card key={workflow.id} data-testid={`workflow-card-${workflow.id}`}>
-              <CardContent className="p-6">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-4">
-                    <StatusIcon status={workflow.status} />
-                    <div>
-                      <h3 className="font-semibold">{workflow.name}</h3>
-                      <p className="text-sm text-slate-500">
-                        Created: {new Date(workflow.created_at).toLocaleString()}
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Badge variant={workflow.status === "completed" ? "default" : workflow.status === "failed" ? "destructive" : "secondary"}>
-                      {workflow.status}
-                    </Badge>
-                    {workflow.status === "completed" && (
-                      <Button variant="outline" size="sm" onClick={() => viewWorkflowResult(workflow)} data-testid={`view-workflow-${workflow.id}`}>
-                        <Eye className="w-4 h-4 mr-1" />
-                        View Result
-                      </Button>
-                    )}
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-          ))}
-        </div>
-      )}
-
-      {/* Workflow Result Dialog */}
-      <Dialog open={!!selectedWorkflow} onOpenChange={() => setSelectedWorkflow(null)}>
-        <DialogContent className="sm:max-w-[700px] max-h-[80vh]">
-          <DialogHeader>
-            <DialogTitle>{selectedWorkflow?.name}</DialogTitle>
-            <DialogDescription>
-              Completed: {selectedWorkflow?.completed_at && new Date(selectedWorkflow.completed_at).toLocaleString()}
-            </DialogDescription>
-          </DialogHeader>
-          <ScrollArea className="h-[400px] mt-4">
-            <div className="prose dark:prose-invert max-w-none">
-              <pre className="whitespace-pre-wrap text-sm bg-slate-50 dark:bg-slate-900 p-4 rounded-lg">
-                {selectedWorkflow?.result?.output || "No output"}
-              </pre>
-            </div>
-          </ScrollArea>
-        </DialogContent>
-      </Dialog>
-    </div>
-  );
-};
-
-// Chatbots Page
-const ChatbotsPage = () => {
-  const [chatbots, setChatbots] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [creating, setCreating] = useState(false);
-  const [showDialog, setShowDialog] = useState(false);
-  const [selectedChatbot, setSelectedChatbot] = useState(null);
-  const [chatMessages, setChatMessages] = useState([]);
-  const [currentMessage, setCurrentMessage] = useState("");
-  const [sessionId, setSessionId] = useState(null);
-  const [sending, setSending] = useState(false);
-  const [formData, setFormData] = useState({
-    name: "",
-    description: "",
-    welcome_message: "Hello! How can I help you today?",
-    personality: "friendly and helpful"
-  });
-
-  const loadChatbots = useCallback(async () => {
-    try {
-      const res = await api.getChatbots();
-      setChatbots(res.data);
-    } catch (error) {
-      toast.error("Failed to load chatbots");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    loadChatbots();
-  }, [loadChatbots]);
-
-  const handleCreate = async () => {
-    if (!formData.name) {
-      toast.error("Please enter a name");
-      return;
-    }
-
-    setCreating(true);
-    try {
-      await api.createChatbot(formData);
-      toast.success("Chatbot created!");
-      setShowDialog(false);
-      setFormData({
-        name: "",
-        description: "",
-        welcome_message: "Hello! How can I help you today?",
-        personality: "friendly and helpful"
-      });
-      loadChatbots();
-    } catch (error) {
-      toast.error("Failed to create chatbot");
-    } finally {
-      setCreating(false);
-    }
-  };
-
-  const openChat = (chatbot) => {
-    setSelectedChatbot(chatbot);
-    setChatMessages([{ role: "assistant", content: chatbot.welcome_message }]);
-    setSessionId(crypto.randomUUID());
-  };
-
-  const sendMessage = async () => {
-    if (!currentMessage.trim() || sending) return;
-
-    const userMessage = currentMessage;
-    setCurrentMessage("");
-    setChatMessages((prev) => [...prev, { role: "user", content: userMessage }]);
-    setSending(true);
-
-    try {
-      const res = await api.sendChatMessage({
-        chatbot_id: selectedChatbot.id,
-        user_message: userMessage,
-        session_id: sessionId
-      });
-      setChatMessages((prev) => [...prev, { role: "assistant", content: res.data.response }]);
-    } catch (error) {
-      toast.error("Failed to send message");
-      setChatMessages((prev) => [...prev, { role: "assistant", content: "Sorry, I encountered an error." }]);
-    } finally {
-      setSending(false);
-    }
-  };
-
-  return (
-    <div className="space-y-6" data-testid="chatbots-page">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-3xl font-bold text-slate-900 dark:text-white">Chatbots</h1>
-          <p className="text-slate-500 dark:text-slate-400 mt-1">Create and manage AI-powered chatbots</p>
-        </div>
-        <Dialog open={showDialog} onOpenChange={setShowDialog}>
-          <DialogTrigger asChild>
-            <Button className="gap-2" data-testid="create-chatbot-btn">
-              <Plus className="w-4 h-4" />
-              Create Chatbot
-            </Button>
-          </DialogTrigger>
-          <DialogContent className="sm:max-w-[500px]">
-            <DialogHeader>
-              <DialogTitle>Create Chatbot</DialogTitle>
-              <DialogDescription>
-                Create a new AI chatbot with ManyChat integration
-              </DialogDescription>
-            </DialogHeader>
-            <div className="space-y-4 py-4">
-              <div className="space-y-2">
-                <Label>Name</Label>
-                <Input
-                  placeholder="e.g., Support Bot"
-                  value={formData.name}
-                  onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                  data-testid="chatbot-name-input"
-                />
-              </div>
-              <div className="space-y-2">
-                <Label>Description</Label>
-                <Textarea
-                  placeholder="Describe your chatbot's purpose..."
-                  value={formData.description}
-                  onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                  data-testid="chatbot-description-input"
-                />
-              </div>
-              <div className="space-y-2">
-                <Label>Welcome Message</Label>
-                <Input
-                  value={formData.welcome_message}
-                  onChange={(e) => setFormData({ ...formData, welcome_message: e.target.value })}
-                  data-testid="chatbot-welcome-input"
-                />
-              </div>
-              <div className="space-y-2">
-                <Label>Personality</Label>
-                <Select value={formData.personality} onValueChange={(v) => setFormData({ ...formData, personality: v })}>
-                  <SelectTrigger data-testid="chatbot-personality-select">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="friendly and helpful">Friendly & Helpful</SelectItem>
-                    <SelectItem value="professional and formal">Professional & Formal</SelectItem>
-                    <SelectItem value="casual and fun">Casual & Fun</SelectItem>
-                    <SelectItem value="technical and precise">Technical & Precise</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-            <DialogFooter>
-              <Button variant="outline" onClick={() => setShowDialog(false)}>Cancel</Button>
-              <Button onClick={handleCreate} disabled={creating} data-testid="submit-chatbot-btn">
-                {creating ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Plus className="w-4 h-4 mr-2" />}
-                Create
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
-      </div>
-
-      {loading ? (
-        <div className="flex items-center justify-center h-64">
-          <Loader2 className="w-8 h-8 animate-spin text-violet-500" />
-        </div>
-      ) : chatbots.length === 0 ? (
-        <Card>
-          <CardContent className="flex flex-col items-center justify-center py-12">
-            <Bot className="w-12 h-12 text-slate-300 mb-4" />
-            <p className="text-slate-500">No chatbots yet</p>
-            <p className="text-sm text-slate-400">Create your first AI chatbot</p>
-          </CardContent>
-        </Card>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {chatbots.map((chatbot) => (
-            <Card key={chatbot.id} className="hover:shadow-lg transition-shadow" data-testid={`chatbot-card-${chatbot.id}`}>
-              <CardHeader>
-                <div className="flex items-center justify-between">
-                  <div className="w-10 h-10 rounded-full bg-gradient-to-br from-emerald-400 to-cyan-500 flex items-center justify-center">
-                    <Bot className="w-5 h-5 text-white" />
-                  </div>
-                  <Badge variant={chatbot.status === "active" ? "default" : "secondary"}>
-                    {chatbot.status}
-                  </Badge>
-                </div>
-                <CardTitle className="mt-2">{chatbot.name}</CardTitle>
-                <CardDescription>{chatbot.description || "No description"}</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <div className="flex items-center gap-2 text-sm text-slate-500">
-                  <MessageSquare className="w-4 h-4" />
-                  {chatbot.conversation_count} conversations
-                </div>
-              </CardContent>
-              <CardFooter>
-                <Button className="w-full" onClick={() => openChat(chatbot)} data-testid={`chat-with-${chatbot.id}`}>
-                  <MessageSquare className="w-4 h-4 mr-2" />
-                  Chat Now
-                </Button>
-              </CardFooter>
-            </Card>
-          ))}
-        </div>
-      )}
-
-      {/* Chat Dialog */}
-      <Dialog open={!!selectedChatbot} onOpenChange={() => setSelectedChatbot(null)}>
-        <DialogContent className="sm:max-w-[600px] h-[600px] flex flex-col">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <Bot className="w-5 h-5" />
-              {selectedChatbot?.name}
-            </DialogTitle>
-          </DialogHeader>
-          <ScrollArea className="flex-1 p-4">
-            <div className="space-y-4">
-              {chatMessages.map((msg, idx) => (
-                <div
-                  key={idx}
-                  className={`flex ${msg.role === "user" ? "justify-end" : "justify-start"}`}
-                >
-                  <div
-                    className={`max-w-[80%] p-3 rounded-lg ${
-                      msg.role === "user"
-                        ? "bg-violet-500 text-white"
-                        : "bg-slate-100 dark:bg-slate-800"
-                    }`}
-                  >
-                    {msg.content}
-                  </div>
-                </div>
-              ))}
-              {sending && (
-                <div className="flex justify-start">
-                  <div className="bg-slate-100 dark:bg-slate-800 p-3 rounded-lg">
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                  </div>
-                </div>
-              )}
-            </div>
-          </ScrollArea>
-          <div className="flex gap-2 p-4 border-t">
-            <Input
-              placeholder="Type a message..."
-              value={currentMessage}
-              onChange={(e) => setCurrentMessage(e.target.value)}
-              onKeyPress={(e) => e.key === "Enter" && sendMessage()}
-              data-testid="chat-input"
-            />
-            <Button onClick={sendMessage} disabled={sending} data-testid="send-message-btn">
-              <Send className="w-4 h-4" />
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
-    </div>
-  );
-};
-
-// Continue in Part 2...
-export { Dashboard, WorkflowsPage, ChatbotsPage, StatusIcon };
-
-// Podcasts Page
-const PodcastsPage = () => {
-  const [podcasts, setPodcasts] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [generating, setGenerating] = useState(false);
-  const [showDialog, setShowDialog] = useState(false);
-  const [selectedPodcast, setSelectedPodcast] = useState(null);
-  const [formData, setFormData] = useState({
-    title: "",
-    topic: "",
-    duration_minutes: 30,
-    host_style: "conversational",
-    target_audience: "general",
-    num_hosts: 2,
-    include_segments: ["intro", "main_content", "qa", "outro"]
-  });
-
-  const loadPodcasts = useCallback(async () => {
-    try {
-      const res = await api.getPodcasts();
-      setPodcasts(res.data);
-    } catch (error) {
-      toast.error("Failed to load podcasts");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    loadPodcasts();
-  }, [loadPodcasts]);
-
-  const handleGenerate = async () => {
-    if (!formData.title || !formData.topic) {
-      toast.error("Please fill in title and topic");
-      return;
-    }
-
-    setGenerating(true);
-    try {
-      const res = await api.generatePodcast(formData);
-      toast.success("Podcast generation started!");
-      setShowDialog(false);
-      setFormData({
-        title: "",
-        topic: "",
-        duration_minutes: 30,
-        host_style: "conversational",
-        target_audience: "general",
-        num_hosts: 2,
-        include_segments: ["intro", "main_content", "qa", "outro"]
-      });
-      
-      // Poll for completion
-      pollPodcastStatus(res.data.id);
-    } catch (error) {
-      toast.error("Failed to generate podcast");
-    } finally {
-      setGenerating(false);
-    }
-  };
-
-  const pollPodcastStatus = async (podcastId) => {
-    const maxAttempts = 30;
-    let attempts = 0;
-    
-    const poll = async () => {
-      try {
-        const res = await api.getPodcast(podcastId);
-        if (res.data.status === "completed" || res.data.status === "failed") {
-          loadPodcasts();
-          if (res.data.status === "completed") {
-            toast.success("Podcast script generated!");
-          } else {
-            toast.error("Podcast generation failed");
-          }
-          return;
-        }
-        
-        attempts++;
-        if (attempts < maxAttempts) {
-          setTimeout(poll, 2000);
-        }
-      } catch (error) {
-        console.error("Error polling podcast:", error);
-      }
-    };
-    
-    poll();
-  };
-
-  const viewPodcastScript = async (podcast) => {
-    try {
-      const res = await api.getPodcast(podcast.id);
-      setSelectedPodcast(res.data);
-    } catch (error) {
-      toast.error("Failed to load podcast details");
-    }
-  };
-
-  return (
-    <div className="space-y-6" data-testid="podcasts-page">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-3xl font-bold text-slate-900 dark:text-white">Podcast Studio</h1>
-          <p className="text-slate-500 dark:text-slate-400 mt-1">Generate AI-powered podcast scripts</p>
-        </div>
-        <Dialog open={showDialog} onOpenChange={setShowDialog}>
-          <DialogTrigger asChild>
-            <Button className="gap-2" data-testid="generate-podcast-btn">
-              <Mic className="w-4 h-4" />
-              Generate Podcast
-            </Button>
-          </DialogTrigger>
-          <DialogContent className="sm:max-w-[600px]">
-            <DialogHeader>
-              <DialogTitle>Generate Podcast Script</DialogTitle>
-              <DialogDescription>
-                Create a professional podcast script with AI
-              </DialogDescription>
-            </DialogHeader>
-            <div className="grid grid-cols-2 gap-4 py-4">
-              <div className="col-span-2 space-y-2">
-                <Label>Podcast Title</Label>
-                <Input
-                  placeholder="e.g., Tech Talk Weekly"
-                  value={formData.title}
-                  onChange={(e) => setFormData({ ...formData, title: e.target.value })}
-                  data-testid="podcast-title-input"
-                />
-              </div>
-              <div className="col-span-2 space-y-2">
-                <Label>Topic</Label>
-                <Textarea
-                  placeholder="What's this episode about?"
-                  value={formData.topic}
-                  onChange={(e) => setFormData({ ...formData, topic: e.target.value })}
-                  data-testid="podcast-topic-input"
-                />
-              </div>
-              <div className="space-y-2">
-                <Label>Duration (minutes)</Label>
-                <Select 
-                  value={formData.duration_minutes.toString()} 
-                  onValueChange={(v) => setFormData({ ...formData, duration_minutes: parseInt(v) })}
-                >
-                  <SelectTrigger data-testid="podcast-duration-select">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="15">15 minutes</SelectItem>
-                    <SelectItem value="30">30 minutes</SelectItem>
-                    <SelectItem value="45">45 minutes</SelectItem>
-                    <SelectItem value="60">60 minutes</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-2">
-                <Label>Number of Hosts</Label>
-                <Select 
-                  value={formData.num_hosts.toString()} 
-                  onValueChange={(v) => setFormData({ ...formData, num_hosts: parseInt(v) })}
-                >
-                  <SelectTrigger data-testid="podcast-hosts-select">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="1">1 Host (Solo)</SelectItem>
-                    <SelectItem value="2">2 Hosts</SelectItem>
-                    <SelectItem value="3">3 Hosts</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-2">
-                <Label>Host Style</Label>
-                <Select 
-                  value={formData.host_style} 
-                  onValueChange={(v) => setFormData({ ...formData, host_style: v })}
-                >
-                  <SelectTrigger data-testid="podcast-style-select">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="conversational">Conversational</SelectItem>
-                    <SelectItem value="educational">Educational</SelectItem>
-                    <SelectItem value="interview">Interview Style</SelectItem>
-                    <SelectItem value="storytelling">Storytelling</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-2">
-                <Label>Target Audience</Label>
-                <Select 
-                  value={formData.target_audience} 
-                  onValueChange={(v) => setFormData({ ...formData, target_audience: v })}
-                >
-                  <SelectTrigger data-testid="podcast-audience-select">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="general">General</SelectItem>
-                    <SelectItem value="professionals">Professionals</SelectItem>
-                    <SelectItem value="beginners">Beginners</SelectItem>
-                    <SelectItem value="experts">Experts</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-            <DialogFooter>
-              <Button variant="outline" onClick={() => setShowDialog(false)}>Cancel</Button>
-              <Button onClick={handleGenerate} disabled={generating} data-testid="submit-podcast-btn">
-                {generating ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Mic className="w-4 h-4 mr-2" />}
-                Generate
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
-      </div>
-
-      {loading ? (
-        <div className="flex items-center justify-center h-64">
-          <Loader2 className="w-8 h-8 animate-spin text-violet-500" />
-        </div>
-      ) : podcasts.length === 0 ? (
-        <Card>
-          <CardContent className="flex flex-col items-center justify-center py-12">
-            <Mic className="w-12 h-12 text-slate-300 mb-4" />
-            <p className="text-slate-500">No podcasts yet</p>
-            <p className="text-sm text-slate-400">Generate your first podcast script</p>
-          </CardContent>
-        </Card>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {podcasts.map((podcast) => (
-            <Card key={podcast.id} className="hover:shadow-lg transition-shadow" data-testid={`podcast-card-${podcast.id}`}>
-              <CardHeader>
-                <div className="flex items-center justify-between">
-                  <div className="w-10 h-10 rounded-full bg-gradient-to-br from-orange-400 to-red-500 flex items-center justify-center">
-                    <Radio className="w-5 h-5 text-white" />
-                  </div>
-                  <Badge variant={podcast.status === "completed" ? "default" : podcast.status === "generating" ? "secondary" : "destructive"}>
-                    {podcast.status}
-                  </Badge>
-                </div>
-                <CardTitle className="mt-2">{podcast.title}</CardTitle>
-                <CardDescription className="line-clamp-2">{podcast.topic}</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <div className="flex items-center gap-4 text-sm text-slate-500">
-                  <span>{podcast.duration_minutes} min</span>
-                  <span>{podcast.host_style}</span>
-                </div>
-              </CardContent>
-              <CardFooter>
-                <Button 
-                  className="w-full" 
-                  onClick={() => viewPodcastScript(podcast)}
-                  disabled={podcast.status !== "completed"}
-                  data-testid={`view-podcast-${podcast.id}`}
-                >
-                  <Eye className="w-4 h-4 mr-2" />
-                  View Script
-                </Button>
-              </CardFooter>
-            </Card>
-          ))}
-        </div>
-      )}
-
-      {/* Podcast Script Dialog */}
-      <Dialog open={!!selectedPodcast} onOpenChange={() => setSelectedPodcast(null)}>
-        <DialogContent className="sm:max-w-[800px] max-h-[80vh]">
-          <DialogHeader>
-            <DialogTitle>{selectedPodcast?.title}</DialogTitle>
-            <DialogDescription>
-              {selectedPodcast?.topic}
-            </DialogDescription>
-          </DialogHeader>
-          <Tabs defaultValue="script">
-            <TabsList>
-              <TabsTrigger value="script">Full Script</TabsTrigger>
-              <TabsTrigger value="outline">Outline</TabsTrigger>
-            </TabsList>
-            <TabsContent value="script">
-              <ScrollArea className="h-[400px] mt-4">
-                <pre className="whitespace-pre-wrap text-sm bg-slate-50 dark:bg-slate-900 p-4 rounded-lg">
-                  {selectedPodcast?.script || "Script not available"}
-                </pre>
-              </ScrollArea>
-            </TabsContent>
-            <TabsContent value="outline">
-              <ScrollArea className="h-[400px] mt-4">
-                <div className="space-y-2">
-                  {selectedPodcast?.outline?.map((item, idx) => (
-                    <div key={idx} className="p-3 bg-slate-50 dark:bg-slate-900 rounded-lg">
-                      {item}
-                    </div>
-                  )) || <p>No outline available</p>}
-                </div>
-              </ScrollArea>
-            </TabsContent>
-          </Tabs>
-        </DialogContent>
-      </Dialog>
-    </div>
-  );
-};
-
-// Projects Page
-const ProjectsPage = () => {
-  const [projects, setProjects] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [showDialog, setShowDialog] = useState(false);
-  const [editingProject, setEditingProject] = useState(null);
-  const [formData, setFormData] = useState({
-    name: "",
-    description: "",
-    tags: []
-  });
-  const [tagInput, setTagInput] = useState("");
-
-  const loadProjects = useCallback(async () => {
-    try {
-      const res = await api.getProjects();
-      setProjects(res.data);
-    } catch (error) {
-      toast.error("Failed to load projects");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    loadProjects();
-  }, [loadProjects]);
-
-  const openCreateDialog = () => {
-    setEditingProject(null);
-    setFormData({ name: "", description: "", tags: [] });
-    setShowDialog(true);
-  };
-
-  const openEditDialog = (project) => {
-    setEditingProject(project);
-    setFormData({
-      name: project.name,
-      description: project.description || "",
-      tags: project.tags || []
-    });
-    setShowDialog(true);
-  };
-
-  const handleSave = async () => {
-    if (!formData.name) {
-      toast.error("Please enter a name");
-      return;
-    }
-
-    setSaving(true);
-    try {
-      if (editingProject) {
-        await api.updateProject(editingProject.id, formData);
-        toast.success("Project updated!");
-      } else {
-        await api.createProject(formData);
-        toast.success("Project created!");
-      }
-      setShowDialog(false);
-      loadProjects();
-    } catch (error) {
-      toast.error(editingProject ? "Failed to update project" : "Failed to create project");
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleDelete = async (projectId) => {
-    if (!window.confirm("Are you sure you want to delete this project?")) return;
-    
-    try {
-      await api.deleteProject(projectId);
-      toast.success("Project deleted!");
-      loadProjects();
-    } catch (error) {
-      toast.error("Failed to delete project");
-    }
-  };
-
-  const addTag = () => {
-    if (tagInput.trim() && !formData.tags.includes(tagInput.trim())) {
-      setFormData({ ...formData, tags: [...formData.tags, tagInput.trim()] });
-      setTagInput("");
-    }
-  };
-
-  const removeTag = (tag) => {
-    setFormData({ ...formData, tags: formData.tags.filter((t) => t !== tag) });
-  };
-
-  const getStatusColor = (status) => {
-    switch (status) {
-      case "completed": return "bg-emerald-100 text-emerald-700";
-      case "in_progress": return "bg-blue-100 text-blue-700";
-      case "archived": return "bg-slate-100 text-slate-700";
-      default: return "bg-yellow-100 text-yellow-700";
-    }
-  };
-
-  return (
-    <div className="space-y-6" data-testid="projects-page">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-3xl font-bold text-slate-900 dark:text-white">Projects</h1>
-          <p className="text-slate-500 dark:text-slate-400 mt-1">Manage your production projects</p>
-        </div>
-        <Button className="gap-2" onClick={openCreateDialog} data-testid="create-project-btn">
-          <Plus className="w-4 h-4" />
-          New Project
-        </Button>
-      </div>
-
-      {loading ? (
-        <div className="flex items-center justify-center h-64">
-          <Loader2 className="w-8 h-8 animate-spin text-violet-500" />
-        </div>
-      ) : projects.length === 0 ? (
-        <Card>
-          <CardContent className="flex flex-col items-center justify-center py-12">
-            <FolderKanban className="w-12 h-12 text-slate-300 mb-4" />
-            <p className="text-slate-500">No projects yet</p>
-            <p className="text-sm text-slate-400">Create your first project</p>
-          </CardContent>
-        </Card>
-      ) : (
-        <div className="grid gap-4">
-          {projects.map((project) => (
-            <Card key={project.id} data-testid={`project-card-${project.id}`}>
-              <CardContent className="p-6">
-                <div className="flex items-start justify-between">
-                  <div className="flex-1">
-                    <div className="flex items-center gap-3 mb-2">
-                      <h3 className="text-lg font-semibold">{project.name}</h3>
-                      <Badge className={getStatusColor(project.status)}>
-                        {project.status?.replace("_", " ")}
-                      </Badge>
-                    </div>
-                    <p className="text-slate-500 mb-3">{project.description || "No description"}</p>
-                    <div className="flex flex-wrap gap-2">
-                      {project.tags?.map((tag) => (
-                        <Badge key={tag} variant="outline">{tag}</Badge>
-                      ))}
-                    </div>
-                    <p className="text-xs text-slate-400 mt-3">
-                      Created: {new Date(project.created_at).toLocaleDateString()}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Button variant="outline" size="sm" onClick={() => openEditDialog(project)} data-testid={`edit-project-${project.id}`}>
-                      <Edit className="w-4 h-4" />
-                    </Button>
-                    <Button variant="outline" size="sm" onClick={() => handleDelete(project.id)} className="text-red-500 hover:text-red-600" data-testid={`delete-project-${project.id}`}>
-                      <Trash2 className="w-4 h-4" />
-                    </Button>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-          ))}
-        </div>
-      )}
-
-      {/* Create/Edit Dialog */}
-      <Dialog open={showDialog} onOpenChange={setShowDialog}>
-        <DialogContent className="sm:max-w-[500px]">
-          <DialogHeader>
-            <DialogTitle>{editingProject ? "Edit Project" : "Create Project"}</DialogTitle>
-            <DialogDescription>
-              {editingProject ? "Update project details" : "Create a new production project"}
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-4 py-4">
-            <div className="space-y-2">
-              <Label>Name</Label>
-              <Input
-                placeholder="Project name"
-                value={formData.name}
-                onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                data-testid="project-name-input"
-              />
-            </div>
-            <div className="space-y-2">
-              <Label>Description</Label>
-              <Textarea
-                placeholder="Project description"
-                value={formData.description}
-                onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                data-testid="project-description-input"
-              />
-            </div>
-            <div className="space-y-2">
-              <Label>Tags</Label>
-              <div className="flex gap-2">
-                <Input
-                  placeholder="Add a tag"
-                  value={tagInput}
-                  onChange={(e) => setTagInput(e.target.value)}
-                  onKeyPress={(e) => e.key === "Enter" && (e.preventDefault(), addTag())}
-                  data-testid="project-tag-input"
-                />
-                <Button type="button" variant="outline" onClick={addTag}>Add</Button>
-              </div>
-              <div className="flex flex-wrap gap-2 mt-2">
-                {formData.tags.map((tag) => (
-                  <Badge key={tag} variant="secondary" className="cursor-pointer" onClick={() => removeTag(tag)}>
-                    {tag} ×
-                  </Badge>
-                ))}
-              </div>
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setShowDialog(false)}>Cancel</Button>
-            <Button onClick={handleSave} disabled={saving} data-testid="submit-project-btn">
-              {saving ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : null}
-              {editingProject ? "Update" : "Create"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </div>
-  );
-};
-
-// Analytics Page
-const AnalyticsPage = () => {
-  const [stats, setStats] = useState(null);
-  const [events, setEvents] = useState([]);
-  const [loading, setLoading] = useState(true);
-
-  const loadData = useCallback(async () => {
-    try {
-      const [statsRes, eventsRes] = await Promise.all([
-        api.getStats(),
-        api.getEvents()
-      ]);
-      setStats(statsRes.data);
-      setEvents(eventsRes.data);
-    } catch (error) {
-      toast.error("Failed to load analytics");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    loadData();
-  }, [loadData]);
-
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center h-64">
-        <Loader2 className="w-8 h-8 animate-spin text-violet-500" />
-      </div>
-    );
-  }
-
-  return (
-    <div className="space-y-6" data-testid="analytics-page">
-      <div>
-        <h1 className="text-3xl font-bold text-slate-900 dark:text-white">Analytics</h1>
-        <p className="text-slate-500 dark:text-slate-400 mt-1">Platform metrics and insights</p>
-      </div>
-
-      {/* Stats Overview */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <Card>
-          <CardContent className="p-6 text-center">
-            <FolderKanban className="w-8 h-8 mx-auto mb-2 text-blue-500" />
-            <p className="text-3xl font-bold">{stats?.total_projects || 0}</p>
-            <p className="text-sm text-slate-500">Projects</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-6 text-center">
-            <Workflow className="w-8 h-8 mx-auto mb-2 text-violet-500" />
-            <p className="text-3xl font-bold">{stats?.total_workflows || 0}</p>
-            <p className="text-sm text-slate-500">Workflows</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-6 text-center">
-            <Bot className="w-8 h-8 mx-auto mb-2 text-emerald-500" />
-            <p className="text-3xl font-bold">{stats?.total_chatbots || 0}</p>
-            <p className="text-sm text-slate-500">Chatbots</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-6 text-center">
-            <Mic className="w-8 h-8 mx-auto mb-2 text-orange-500" />
-            <p className="text-3xl font-bold">{stats?.total_podcasts || 0}</p>
-            <p className="text-sm text-slate-500">Podcasts</p>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Workflow Stats */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        <Card>
-          <CardHeader>
-            <CardTitle>Workflow Performance</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="space-y-4">
-              <div>
-                <div className="flex justify-between mb-2">
-                  <span className="text-sm">Success Rate</span>
-                  <span className="text-sm font-medium">
-                    {stats?.total_workflows > 0 
-                      ? Math.round((stats?.workflows_completed / stats?.total_workflows) * 100) 
-                      : 0}%
-                  </span>
-                </div>
-                <Progress 
-                  value={stats?.total_workflows > 0 
-                    ? (stats?.workflows_completed / stats?.total_workflows) * 100 
-                    : 0} 
-                />
-              </div>
-              <Separator />
-              <div className="grid grid-cols-2 gap-4 text-center">
-                <div>
-                  <p className="text-2xl font-bold text-emerald-500">{stats?.workflows_completed || 0}</p>
-                  <p className="text-xs text-slate-500">Completed</p>
-                </div>
-                <div>
-                  <p className="text-2xl font-bold text-red-500">{stats?.workflows_failed || 0}</p>
-                  <p className="text-xs text-slate-500">Failed</p>
-                </div>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle>Conversations</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="text-center py-8">
-              <MessageSquare className="w-12 h-12 mx-auto mb-4 text-blue-500" />
-              <p className="text-4xl font-bold">{stats?.total_conversations || 0}</p>
-              <p className="text-slate-500">Total Conversations</p>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Recent Events */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Recent Activity</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <ScrollArea className="h-[300px]">
-            {events.length === 0 ? (
-              <p className="text-center text-slate-500 py-8">No activity yet</p>
-            ) : (
-              <div className="space-y-3">
-                {events.slice(0, 20).map((event) => (
-                  <div key={event.id} className="flex items-center justify-between p-3 rounded-lg bg-slate-50 dark:bg-slate-800">
-                    <div className="flex items-center gap-3">
-                      <div className={`w-2 h-2 rounded-full ${
-                        event.event_type === "created" ? "bg-emerald-500" :
-                        event.event_type === "completed" ? "bg-blue-500" :
-                        event.event_type === "failed" ? "bg-red-500" :
-                        "bg-slate-400"
-                      }`} />
-                      <div>
-                        <p className="text-sm font-medium">
-                          {event.event_type} {event.entity_type}
-                        </p>
-                        <p className="text-xs text-slate-500">
-                          {new Date(event.timestamp).toLocaleString()}
-                        </p>
-                      </div>
-                    </div>
-                    <Badge variant="outline">{event.entity_type}</Badge>
-                  </div>
-                ))}
-              </div>
-            )}
-          </ScrollArea>
-        </CardContent>
-      </Card>
-    </div>
-  );
-};
-
-// Streaming Page
-const StreamingPage = () => {
+// Streams Page
+const StreamsPage = () => {
   const [streams, setStreams] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showDialog, setShowDialog] = useState(false);
   const [creating, setCreating] = useState(false);
-  const [formData, setFormData] = useState({
-    title: "",
-    description: "",
-    destinations: [
-      { platform: "youtube", stream_key: "", enabled: true },
-      { platform: "twitch", stream_key: "", enabled: false },
-      { platform: "facebook", stream_key: "", enabled: false }
-    ]
-  });
+  const [formData, setFormData] = useState({ title: "", description: "", panel_mode: false });
 
   const loadStreams = useCallback(async () => {
     try {
@@ -1635,35 +454,20 @@ const StreamingPage = () => {
     }
   }, []);
 
-  useEffect(() => {
-    loadStreams();
-  }, [loadStreams]);
+  useEffect(() => { loadStreams(); }, [loadStreams]);
 
   const handleCreate = async () => {
-    if (!formData.title) {
-      toast.error("Please enter a title");
-      return;
-    }
-
+    if (!formData.title) { toast.error("Please enter a title"); return; }
     setCreating(true);
     try {
-      const enabledDestinations = formData.destinations.filter(d => d.enabled && d.stream_key);
-      await api.createStream({
-        title: formData.title,
-        description: formData.description,
-        destinations: enabledDestinations
-      });
-      toast.success("Stream created!");
+      // Create a demo creator first
+      const userRes = await api.createUser(`demo${Date.now()}@seewhy.live`, `creator_${Date.now()}`);
+      const creatorRes = await api.createCreator(userRes.data.id, formData.title.split(" ")[0], "Demo creator");
+      
+      const res = await api.createStream(creatorRes.data.id, formData);
+      toast.success(`Stream created! Key: ${res.data.stream_key}`);
       setShowDialog(false);
-      setFormData({
-        title: "",
-        description: "",
-        destinations: [
-          { platform: "youtube", stream_key: "", enabled: true },
-          { platform: "twitch", stream_key: "", enabled: false },
-          { platform: "facebook", stream_key: "", enabled: false }
-        ]
-      });
+      setFormData({ title: "", description: "", panel_mode: false });
       loadStreams();
     } catch (error) {
       toast.error("Failed to create stream");
@@ -1675,129 +479,62 @@ const StreamingPage = () => {
   const handleStartStream = async (streamId) => {
     try {
       await api.startStream(streamId);
-      toast.success("Stream starting...");
-      setTimeout(loadStreams, 3000);
+      toast.success("Stream started!");
+      loadStreams();
     } catch (error) {
       toast.error("Failed to start stream");
     }
   };
 
-  const handleStopStream = async (streamId) => {
+  const handleEndStream = async (streamId) => {
     try {
-      await api.stopStream(streamId);
+      await api.endStream(streamId);
       toast.success("Stream ended");
       loadStreams();
     } catch (error) {
-      toast.error("Failed to stop stream");
-    }
-  };
-
-  const handleDeleteStream = async (streamId) => {
-    if (!window.confirm("Delete this stream?")) return;
-    try {
-      await api.deleteStream(streamId);
-      toast.success("Stream deleted");
-      loadStreams();
-    } catch (error) {
-      toast.error("Failed to delete stream");
-    }
-  };
-
-  const updateDestination = (index, field, value) => {
-    const newDests = [...formData.destinations];
-    newDests[index] = { ...newDests[index], [field]: value };
-    setFormData({ ...formData, destinations: newDests });
-  };
-
-  const getPlatformIcon = (platform) => {
-    switch (platform) {
-      case "youtube": return <Youtube className="w-4 h-4 text-red-500" />;
-      case "twitch": return <Tv className="w-4 h-4 text-purple-500" />;
-      case "facebook": return <Globe className="w-4 h-4 text-blue-500" />;
-      default: return <Video className="w-4 h-4" />;
-    }
-  };
-
-  const getStatusBadge = (status) => {
-    switch (status) {
-      case "live": return <Badge className="bg-red-500 animate-pulse">● LIVE</Badge>;
-      case "connecting": return <Badge variant="secondary">Connecting...</Badge>;
-      case "ended": return <Badge variant="outline">Ended</Badge>;
-      default: return <Badge variant="secondary">{status}</Badge>;
+      toast.error("Failed to end stream");
     }
   };
 
   return (
-    <div className="space-y-6" data-testid="streaming-page">
+    <div className="space-y-6" data-testid="streams-page">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-3xl font-bold text-slate-900 dark:text-white">Multi-Platform Streaming</h1>
-          <p className="text-slate-500 dark:text-slate-400 mt-1">Stream to multiple platforms simultaneously</p>
+          <h1 className="text-3xl font-bold">Live Streams</h1>
+          <p className="text-slate-500 mt-1">Create and manage your streams</p>
         </div>
         <Dialog open={showDialog} onOpenChange={setShowDialog}>
           <DialogTrigger asChild>
-            <Button className="gap-2" data-testid="create-stream-btn">
-              <Video className="w-4 h-4" />
-              New Stream
+            <Button className="gap-2 bg-pink-500 hover:bg-pink-600" data-testid="create-stream-btn">
+              <Plus className="w-4 h-4" /> New Stream
             </Button>
           </DialogTrigger>
-          <DialogContent className="sm:max-w-[600px]">
+          <DialogContent>
             <DialogHeader>
               <DialogTitle>Create Stream</DialogTitle>
-              <DialogDescription>
-                Set up a multi-platform live stream
-              </DialogDescription>
+              <DialogDescription>Set up a new live stream</DialogDescription>
             </DialogHeader>
             <div className="space-y-4 py-4">
               <div className="space-y-2">
-                <Label>Stream Title</Label>
-                <Input
-                  placeholder="e.g., Weekly Tech Talk"
-                  value={formData.title}
-                  onChange={(e) => setFormData({ ...formData, title: e.target.value })}
-                  data-testid="stream-title-input"
-                />
+                <Label>Title</Label>
+                <Input placeholder="My Awesome Stream" value={formData.title} onChange={(e) => setFormData({ ...formData, title: e.target.value })} data-testid="stream-title-input" />
               </div>
               <div className="space-y-2">
                 <Label>Description</Label>
-                <Textarea
-                  placeholder="What's this stream about?"
-                  value={formData.description}
-                  onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                  data-testid="stream-description-input"
-                />
+                <Textarea placeholder="What's this stream about?" value={formData.description} onChange={(e) => setFormData({ ...formData, description: e.target.value })} />
               </div>
-              <Separator />
-              <div className="space-y-4">
-                <Label>Streaming Destinations</Label>
-                {formData.destinations.map((dest, idx) => (
-                  <div key={idx} className="flex items-center gap-4 p-3 rounded-lg bg-slate-50 dark:bg-slate-800">
-                    <div className="flex items-center gap-2">
-                      {getPlatformIcon(dest.platform)}
-                      <span className="font-medium capitalize">{dest.platform}</span>
-                    </div>
-                    <div className="flex-1">
-                      <Input
-                        placeholder="Stream Key"
-                        type="password"
-                        value={dest.stream_key}
-                        onChange={(e) => updateDestination(idx, "stream_key", e.target.value)}
-                        disabled={!dest.enabled}
-                      />
-                    </div>
-                    <Switch
-                      checked={dest.enabled}
-                      onCheckedChange={(checked) => updateDestination(idx, "enabled", checked)}
-                    />
-                  </div>
-                ))}
+              <div className="flex items-center justify-between">
+                <div>
+                  <Label>Panel Mode (20 guests)</Label>
+                  <p className="text-xs text-slate-500">Enable multi-person panel with RTMP fanout</p>
+                </div>
+                <Switch checked={formData.panel_mode} onCheckedChange={(checked) => setFormData({ ...formData, panel_mode: checked })} />
               </div>
             </div>
             <DialogFooter>
               <Button variant="outline" onClick={() => setShowDialog(false)}>Cancel</Button>
-              <Button onClick={handleCreate} disabled={creating} data-testid="submit-stream-btn">
-                {creating ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Video className="w-4 h-4 mr-2" />}
-                Create Stream
+              <Button onClick={handleCreate} disabled={creating} className="bg-pink-500 hover:bg-pink-600" data-testid="submit-stream-btn">
+                {creating ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Video className="w-4 h-4 mr-2" />} Create
               </Button>
             </DialogFooter>
           </DialogContent>
@@ -1805,77 +542,47 @@ const StreamingPage = () => {
       </div>
 
       {loading ? (
-        <div className="flex items-center justify-center h-64">
-          <Loader2 className="w-8 h-8 animate-spin text-violet-500" />
-        </div>
+        <div className="flex items-center justify-center h-64"><Loader2 className="w-8 h-8 animate-spin text-pink-500" /></div>
       ) : streams.length === 0 ? (
         <Card>
           <CardContent className="flex flex-col items-center justify-center py-12">
             <Video className="w-12 h-12 text-slate-300 mb-4" />
             <p className="text-slate-500">No streams yet</p>
-            <p className="text-sm text-slate-400">Create your first multi-platform stream</p>
           </CardContent>
         </Card>
       ) : (
         <div className="grid gap-4">
           {streams.map((stream) => (
-            <Card key={stream.id} className={stream.status === "live" ? "border-red-500 border-2" : ""} data-testid={`stream-card-${stream.id}`}>
+            <Card key={stream.id} className={stream.status === "live" ? "border-pink-500 border-2" : ""} data-testid={`stream-card-${stream.id}`}>
               <CardContent className="p-6">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-4">
-                    <div className={`w-12 h-12 rounded-full flex items-center justify-center ${stream.status === "live" ? "bg-red-100 dark:bg-red-900" : "bg-slate-100 dark:bg-slate-800"}`}>
-                      {stream.status === "live" ? (
-                        <Circle className="w-6 h-6 text-red-500 fill-red-500 animate-pulse" />
-                      ) : (
-                        <Video className="w-6 h-6 text-slate-500" />
-                      )}
+                    <div className={`w-12 h-12 rounded-full flex items-center justify-center ${stream.status === "live" ? "bg-pink-100" : "bg-slate-100"}`}>
+                      {stream.status === "live" ? <Radio className="w-6 h-6 text-pink-500 animate-pulse" /> : <Video className="w-6 h-6 text-slate-500" />}
                     </div>
                     <div>
                       <h3 className="font-semibold text-lg">{stream.title}</h3>
                       <p className="text-sm text-slate-500">{stream.description || "No description"}</p>
-                      <div className="flex items-center gap-2 mt-2">
-                        {stream.destinations?.map((dest, idx) => (
-                          <span key={idx} className="flex items-center gap-1 text-xs">
-                            {getPlatformIcon(dest.platform)}
-                          </span>
-                        ))}
-                        {stream.status === "live" && (
-                          <span className="text-sm text-slate-500 ml-2">
-                            👁 {stream.total_viewers || 0} viewers
-                          </span>
-                        )}
+                      <div className="flex items-center gap-2 mt-1">
+                        {stream.panel_mode && <Badge variant="outline" className="text-xs">Panel Mode (20)</Badge>}
+                        <span className="text-xs text-slate-400">👁 {stream.viewer_count || 0} viewers</span>
                       </div>
                     </div>
                   </div>
                   <div className="flex items-center gap-3">
-                    {getStatusBadge(stream.status)}
+                    <Badge className={stream.status === "live" ? "bg-pink-500 animate-pulse" : "bg-slate-500"}>{stream.status === "live" ? "● LIVE" : stream.status}</Badge>
                     {stream.status === "idle" && (
-                      <Button onClick={() => handleStartStream(stream.id)} className="gap-2" data-testid={`start-stream-${stream.id}`}>
-                        <Play className="w-4 h-4" />
-                        Go Live
+                      <Button onClick={() => handleStartStream(stream.id)} className="bg-pink-500 hover:bg-pink-600" data-testid={`start-stream-${stream.id}`}>
+                        <Play className="w-4 h-4 mr-1" /> Go Live
                       </Button>
                     )}
                     {stream.status === "live" && (
-                      <Button variant="destructive" onClick={() => handleStopStream(stream.id)} className="gap-2" data-testid={`stop-stream-${stream.id}`}>
-                        <StopCircle className="w-4 h-4" />
-                        End Stream
-                      </Button>
-                    )}
-                    {stream.status !== "live" && (
-                      <Button variant="outline" size="sm" onClick={() => handleDeleteStream(stream.id)} data-testid={`delete-stream-${stream.id}`}>
-                        <Trash2 className="w-4 h-4" />
+                      <Button variant="destructive" onClick={() => handleEndStream(stream.id)} data-testid={`end-stream-${stream.id}`}>
+                        <StopCircle className="w-4 h-4 mr-1" /> End
                       </Button>
                     )}
                   </div>
                 </div>
-                {stream.status === "live" && (
-                  <div className="mt-4 p-3 rounded-lg bg-red-50 dark:bg-red-900/20">
-                    <div className="flex items-center justify-between text-sm">
-                      <span>Duration: {Math.floor((Date.now() - new Date(stream.started_at).getTime()) / 60000)} min</span>
-                      <span>Peak Viewers: {stream.peak_viewers || 0}</span>
-                    </div>
-                  </div>
-                )}
               </CardContent>
             </Card>
           ))}
@@ -1885,394 +592,1024 @@ const StreamingPage = () => {
   );
 };
 
-// Deployments Page
-const DeploymentsPage = () => {
-  const [deployments, setDeployments] = useState([]);
-  const [systemHealth, setSystemHealth] = useState(null);
+// Panels Page (20-Person Stages)
+const PanelsPage = () => {
+  const [streams, setStreams] = useState([]);
+  const [selectedStream, setSelectedStream] = useState(null);
+  const [panelMembers, setPanelMembers] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [showDialog, setShowDialog] = useState(false);
-  const [creating, setCreating] = useState(false);
-  const [selectedDeployment, setSelectedDeployment] = useState(null);
-  const [logs, setLogs] = useState([]);
-  const [formData, setFormData] = useState({
-    name: "",
-    version: "1.0.0",
-    environment: "development",
-    replicas: 1,
-    cpu_limit: "500m",
-    memory_limit: "512Mi"
-  });
+  const [joining, setJoining] = useState(false);
+  const [username, setUsername] = useState("");
+  const [showRTMPDialog, setShowRTMPDialog] = useState(false);
+  const [selectedMember, setSelectedMember] = useState(null);
+  const [rtmpData, setRtmpData] = useState({ platform: "youtube", rtmp_url: "", stream_key: "" });
 
-  const loadData = useCallback(async () => {
+  const loadStreams = useCallback(async () => {
     try {
-      const [deploymentsRes, healthRes] = await Promise.all([
-        api.getDeployments(),
-        api.getSystemHealth()
-      ]);
-      setDeployments(deploymentsRes.data);
-      setSystemHealth(healthRes.data);
+      const res = await api.getStreams();
+      const panelStreams = res.data.filter(s => s.panel_mode);
+      setStreams(panelStreams);
     } catch (error) {
-      toast.error("Failed to load deployments");
+      toast.error("Failed to load streams");
     } finally {
       setLoading(false);
     }
   }, []);
 
+  useEffect(() => { loadStreams(); }, [loadStreams]);
+
+  const loadPanelMembers = async (streamId) => {
+    try {
+      const res = await api.getPanelMembers(streamId);
+      setPanelMembers(res.data);
+    } catch (error) {
+      console.error("Failed to load panel members");
+    }
+  };
+
   useEffect(() => {
+    if (selectedStream) {
+      loadPanelMembers(selectedStream.id);
+      const interval = setInterval(() => loadPanelMembers(selectedStream.id), 5000);
+      return () => clearInterval(interval);
+    }
+  }, [selectedStream]);
+
+  const handleJoinPanel = async () => {
+    if (!username || !selectedStream) { toast.error("Please enter a username"); return; }
+    setJoining(true);
+    try {
+      await api.joinPanel({ stream_id: selectedStream.id, username, role: "guest" });
+      toast.success("Joined panel!");
+      setUsername("");
+      loadPanelMembers(selectedStream.id);
+    } catch (error) {
+      toast.error(error.response?.data?.detail || "Failed to join panel");
+    } finally {
+      setJoining(false);
+    }
+  };
+
+  const handleLeavePanel = async (memberId) => {
+    try {
+      await api.leavePanel(memberId);
+      toast.success("Left panel");
+      loadPanelMembers(selectedStream.id);
+    } catch (error) {
+      toast.error("Failed to leave panel");
+    }
+  };
+
+  const handleAddRTMP = async () => {
+    if (!rtmpData.rtmp_url || !rtmpData.stream_key) { toast.error("Please fill all fields"); return; }
+    try {
+      await api.addRTMPDestination(selectedMember.id, { panel_member_id: selectedMember.id, ...rtmpData });
+      toast.success("RTMP destination added!");
+      setShowRTMPDialog(false);
+      setRtmpData({ platform: "youtube", rtmp_url: "", stream_key: "" });
+      loadPanelMembers(selectedStream.id);
+    } catch (error) {
+      toast.error("Failed to add RTMP destination");
+    }
+  };
+
+  const getPlatformIcon = (platform) => {
+    switch (platform) {
+      case "youtube": return <Youtube className="w-4 h-4 text-red-500" />;
+      case "twitch": return <Tv className="w-4 h-4 text-purple-500" />;
+      case "facebook": return <Facebook className="w-4 h-4 text-blue-500" />;
+      default: return <Globe className="w-4 h-4" />;
+    }
+  };
+
+  return (
+    <div className="space-y-6" data-testid="panels-page">
+      <div>
+        <h1 className="text-3xl font-bold">20-Person Panels</h1>
+        <p className="text-slate-500 mt-1">Manage panel guests with individual RTMP fanout</p>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        {/* Stream Selection */}
+        <Card>
+          <CardHeader>
+            <CardTitle>Panel Streams</CardTitle>
+            <CardDescription>Select a panel-enabled stream</CardDescription>
+          </CardHeader>
+          <CardContent>
+            {loading ? (
+              <Loader2 className="w-6 h-6 animate-spin mx-auto" />
+            ) : streams.length === 0 ? (
+              <p className="text-sm text-slate-500 text-center">No panel streams. Create one first!</p>
+            ) : (
+              <div className="space-y-2">
+                {streams.map((stream) => (
+                  <Button
+                    key={stream.id}
+                    variant={selectedStream?.id === stream.id ? "default" : "outline"}
+                    className="w-full justify-start"
+                    onClick={() => setSelectedStream(stream)}
+                  >
+                    {stream.status === "live" && <Circle className="w-2 h-2 fill-pink-500 text-pink-500 mr-2" />}
+                    {stream.title}
+                  </Button>
+                ))}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
+        {/* Panel Members */}
+        <Card className="lg:col-span-2">
+          <CardHeader>
+            <div className="flex items-center justify-between">
+              <div>
+                <CardTitle>Panel Members ({panelMembers.length}/20)</CardTitle>
+                <CardDescription>{selectedStream?.title || "Select a stream"}</CardDescription>
+              </div>
+              {selectedStream && (
+                <div className="flex gap-2">
+                  <Input placeholder="Your username" value={username} onChange={(e) => setUsername(e.target.value)} className="w-40" />
+                  <Button onClick={handleJoinPanel} disabled={joining || panelMembers.length >= 20} className="bg-pink-500 hover:bg-pink-600">
+                    {joining ? <Loader2 className="w-4 h-4 animate-spin" /> : <UserPlus className="w-4 h-4" />}
+                  </Button>
+                </div>
+              )}
+            </div>
+          </CardHeader>
+          <CardContent>
+            {!selectedStream ? (
+              <p className="text-center text-slate-500 py-8">Select a stream to view panel members</p>
+            ) : panelMembers.length === 0 ? (
+              <p className="text-center text-slate-500 py-8">No panel members yet. Join the panel!</p>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {panelMembers.map((member) => (
+                  <div key={member.id} className="p-4 rounded-lg border bg-slate-50">
+                    <div className="flex items-center justify-between mb-3">
+                      <div className="flex items-center gap-3">
+                        <Avatar>
+                          <AvatarFallback className="bg-pink-100 text-pink-600">{member.username?.charAt(0).toUpperCase()}</AvatarFallback>
+                        </Avatar>
+                        <div>
+                          <p className="font-medium">{member.username}</p>
+                          <Badge variant="outline" className="text-xs capitalize">{member.role}</Badge>
+                        </div>
+                      </div>
+                      <div className="flex gap-1">
+                        <Button size="sm" variant="outline" onClick={() => { setSelectedMember(member); setShowRTMPDialog(true); }}>
+                          <ExternalLink className="w-3 h-3" />
+                        </Button>
+                        <Button size="sm" variant="outline" onClick={() => handleLeavePanel(member.id)}>
+                          <LogOut className="w-3 h-3" />
+                        </Button>
+                      </div>
+                    </div>
+                    
+                    {/* RTMP Destinations */}
+                    <div className="space-y-2">
+                      <p className="text-xs text-slate-500 font-medium">RTMP Destinations:</p>
+                      {member.rtmp_destinations?.length > 0 ? (
+                        member.rtmp_destinations.map((dest, idx) => (
+                          <div key={idx} className="flex items-center justify-between p-2 rounded bg-white border">
+                            <div className="flex items-center gap-2">
+                              {getPlatformIcon(dest.platform)}
+                              <span className="text-sm capitalize">{dest.platform}</span>
+                            </div>
+                            <Badge className={dest.status === "live" ? "bg-pink-500" : "bg-slate-400"}>{dest.status}</Badge>
+                          </div>
+                        ))
+                      ) : (
+                        <p className="text-xs text-slate-400">No destinations configured</p>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Add RTMP Dialog */}
+      <Dialog open={showRTMPDialog} onOpenChange={setShowRTMPDialog}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Add RTMP Destination</DialogTitle>
+            <DialogDescription>Stream to {selectedMember?.username}'s external platforms</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-4">
+            <div className="space-y-2">
+              <Label>Platform</Label>
+              <Select value={rtmpData.platform} onValueChange={(v) => setRtmpData({ ...rtmpData, platform: v })}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="youtube">YouTube</SelectItem>
+                  <SelectItem value="twitch">Twitch</SelectItem>
+                  <SelectItem value="facebook">Facebook</SelectItem>
+                  <SelectItem value="tiktok">TikTok</SelectItem>
+                  <SelectItem value="custom">Custom RTMP</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-2">
+              <Label>RTMP URL</Label>
+              <Input placeholder="rtmp://a.rtmp.youtube.com/live2" value={rtmpData.rtmp_url} onChange={(e) => setRtmpData({ ...rtmpData, rtmp_url: e.target.value })} />
+            </div>
+            <div className="space-y-2">
+              <Label>Stream Key</Label>
+              <Input type="password" placeholder="Your stream key" value={rtmpData.stream_key} onChange={(e) => setRtmpData({ ...rtmpData, stream_key: e.target.value })} />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setShowRTMPDialog(false)}>Cancel</Button>
+            <Button onClick={handleAddRTMP} className="bg-pink-500 hover:bg-pink-600">Add Destination</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+};
+
+// Chat & AI Page
+const ChatPage = () => {
+  const [streams, setStreams] = useState([]);
+  const [selectedStream, setSelectedStream] = useState(null);
+  const [messages, setMessages] = useState([]);
+  const [newMessage, setNewMessage] = useState("");
+  const [username, setUsername] = useState("Viewer");
+  const [sending, setSending] = useState(false);
+  const [languages, setLanguages] = useState([]);
+  const [selectedLang, setSelectedLang] = useState("en");
+  const [swanyBotQuestion, setSwanyBotQuestion] = useState("");
+  const [askingBot, setAskingBot] = useState(false);
+
+  useEffect(() => {
+    const loadData = async () => {
+      try {
+        const [streamsRes, langsRes] = await Promise.all([
+          api.getStreams("live"),
+          api.getLanguages()
+        ]);
+        setStreams(streamsRes.data);
+        setLanguages(langsRes.data.languages || []);
+      } catch (error) {
+        console.error("Failed to load data");
+      }
+    };
     loadData();
-    const interval = setInterval(loadData, 10000); // Auto-refresh every 10s
-    return () => clearInterval(interval);
-  }, [loadData]);
+  }, []);
+
+  const loadMessages = useCallback(async () => {
+    if (!selectedStream) return;
+    try {
+      const res = await api.getChatHistory(selectedStream.id);
+      setMessages(res.data);
+    } catch (error) {
+      console.error("Failed to load messages");
+    }
+  }, [selectedStream]);
+
+  useEffect(() => {
+    if (selectedStream) {
+      loadMessages();
+      const interval = setInterval(loadMessages, 3000);
+      return () => clearInterval(interval);
+    }
+  }, [selectedStream, loadMessages]);
+
+  const handleSendMessage = async () => {
+    if (!newMessage.trim() || !selectedStream) return;
+    setSending(true);
+    try {
+      await api.sendChat("anonymous", { stream_id: selectedStream.id, message: newMessage, username });
+      setNewMessage("");
+      loadMessages();
+    } catch (error) {
+      if (error.response?.status === 403) {
+        toast.error("Message blocked by AI moderation");
+      } else {
+        toast.error("Failed to send message");
+      }
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const handleTranslate = async (msgId) => {
+    try {
+      const res = await api.translateMessage(msgId, selectedLang);
+      toast.success(`Translated: ${res.data.translated}`);
+    } catch (error) {
+      toast.error("Translation failed");
+    }
+  };
+
+  const handleAskSwanyBot = async () => {
+    if (!swanyBotQuestion.trim() || !selectedStream) return;
+    setAskingBot(true);
+    try {
+      const res = await api.askSwanyBot(selectedStream.id, swanyBotQuestion);
+      toast.success(`SwanyBot: ${res.data.response}`);
+      setSwanyBotQuestion("");
+    } catch (error) {
+      toast.error("SwanyBot error");
+    } finally {
+      setAskingBot(false);
+    }
+  };
+
+  return (
+    <div className="space-y-6" data-testid="chat-page">
+      <div>
+        <h1 className="text-3xl font-bold">Multilingual Chat & AI</h1>
+        <p className="text-slate-500 mt-1">Real-time translation (100+ languages) + SwanyBot AI moderation</p>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        {/* Stream Selection */}
+        <Card>
+          <CardHeader>
+            <CardTitle>Live Streams</CardTitle>
+          </CardHeader>
+          <CardContent>
+            {streams.length === 0 ? (
+              <p className="text-sm text-slate-500">No live streams</p>
+            ) : (
+              <div className="space-y-2">
+                {streams.map((stream) => (
+                  <Button
+                    key={stream.id}
+                    variant={selectedStream?.id === stream.id ? "default" : "outline"}
+                    className="w-full justify-start"
+                    onClick={() => setSelectedStream(stream)}
+                  >
+                    <Radio className="w-3 h-3 mr-2 text-pink-500" />
+                    {stream.title}
+                  </Button>
+                ))}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
+        {/* Chat Window */}
+        <Card className="lg:col-span-2">
+          <CardHeader>
+            <div className="flex items-center justify-between">
+              <CardTitle className="flex items-center gap-2">
+                <MessageSquare className="w-5 h-5" />
+                Chat {selectedStream && `- ${selectedStream.title}`}
+              </CardTitle>
+              <div className="flex items-center gap-2">
+                <Select value={selectedLang} onValueChange={setSelectedLang}>
+                  <SelectTrigger className="w-24">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {languages.map((lang) => (
+                      <SelectItem key={lang} value={lang}>{lang.toUpperCase()}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+          </CardHeader>
+          <CardContent>
+            <ScrollArea className="h-[300px] mb-4 p-4 rounded-lg bg-slate-50">
+              {messages.length === 0 ? (
+                <p className="text-center text-slate-500">No messages yet</p>
+              ) : (
+                <div className="space-y-3">
+                  {messages.map((msg) => (
+                    <div key={msg.id} className={`p-3 rounded-lg ${msg.is_moderated ? "bg-yellow-50 border border-yellow-200" : "bg-white border"}`}>
+                      <div className="flex items-center justify-between mb-1">
+                        <span className="font-medium text-sm">{msg.username}</span>
+                        <div className="flex items-center gap-2">
+                          <Badge variant="outline" className="text-xs">{msg.original_language}</Badge>
+                          <Button size="sm" variant="ghost" onClick={() => handleTranslate(msg.id)}>
+                            <Languages className="w-3 h-3" />
+                          </Button>
+                        </div>
+                      </div>
+                      <p className="text-sm">{msg.message}</p>
+                      {msg.is_moderated && (
+                        <Badge className="mt-1 bg-yellow-500 text-xs">AI Flagged</Badge>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </ScrollArea>
+
+            {selectedStream && (
+              <div className="space-y-4">
+                <div className="flex gap-2">
+                  <Input placeholder="Your name" value={username} onChange={(e) => setUsername(e.target.value)} className="w-32" />
+                  <Input placeholder="Type a message..." value={newMessage} onChange={(e) => setNewMessage(e.target.value)} onKeyPress={(e) => e.key === "Enter" && handleSendMessage()} className="flex-1" />
+                  <Button onClick={handleSendMessage} disabled={sending} className="bg-pink-500 hover:bg-pink-600">
+                    {sending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+                  </Button>
+                </div>
+
+                <Separator />
+
+                <div className="flex gap-2">
+                  <Input placeholder="Ask SwanyBot..." value={swanyBotQuestion} onChange={(e) => setSwanyBotQuestion(e.target.value)} className="flex-1" />
+                  <Button onClick={handleAskSwanyBot} disabled={askingBot} variant="outline">
+                    {askingBot ? <Loader2 className="w-4 h-4 animate-spin" /> : <Bot className="w-4 h-4" />}
+                    Ask AI
+                  </Button>
+                </div>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+    </div>
+  );
+};
+
+// Monetization Page
+const MonetizationPage = () => {
+  const [tiers, setTiers] = useState([]);
+  const [creators, setCreators] = useState([]);
+  const [selectedCreator, setSelectedCreator] = useState(null);
+  const [paymentLinks, setPaymentLinks] = useState({});
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    const loadData = async () => {
+      try {
+        const [tiersRes, creatorsRes] = await Promise.all([
+          api.getTiers(),
+          api.getCreators()
+        ]);
+        setTiers(tiersRes.data);
+        setCreators(creatorsRes.data);
+      } catch (error) {
+        console.error("Failed to load data");
+      } finally {
+        setLoading(false);
+      }
+    };
+    loadData();
+  }, []);
+
+  const loadPaymentLinks = async (creatorId) => {
+    try {
+      const res = await api.getPaymentLinks(creatorId);
+      setPaymentLinks(res.data.direct_payment_links || {});
+    } catch (error) {
+      console.error("Failed to load payment links");
+    }
+  };
+
+  useEffect(() => {
+    if (selectedCreator) {
+      loadPaymentLinks(selectedCreator.id);
+    }
+  }, [selectedCreator]);
+
+  const handleSubscribe = async (tier) => {
+    if (!selectedCreator) { toast.error("Select a creator first"); return; }
+    try {
+      await api.createSubscription("demo_user", { creator_id: selectedCreator.id, tier });
+      toast.success(`Subscribed to ${selectedCreator.display_name} at ${tier} tier!`);
+    } catch (error) {
+      toast.error("Subscription failed");
+    }
+  };
+
+  return (
+    <div className="space-y-6" data-testid="monetization-page">
+      <div>
+        <h1 className="text-3xl font-bold">Monetization</h1>
+        <p className="text-slate-500 mt-1">90/10 creator-first revenue split</p>
+      </div>
+
+      {/* Revenue Split Banner */}
+      <Card className="border-2 border-yellow-400 bg-gradient-to-r from-yellow-50 to-orange-50">
+        <CardContent className="p-6">
+          <div className="flex items-center gap-4">
+            <div className="w-16 h-16 rounded-full bg-gradient-to-br from-yellow-400 to-orange-500 flex items-center justify-center">
+              <Crown className="w-8 h-8 text-white" />
+            </div>
+            <div>
+              <h3 className="text-xl font-bold">90% to Creators</h3>
+              <p className="text-slate-600">The most creator-friendly revenue split in the industry</p>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {/* Subscription Tiers */}
+        <Card>
+          <CardHeader>
+            <CardTitle>Subscription Tiers</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="space-y-4">
+              {tiers.map((tier) => {
+                const TierIcon = tierIcons[tier.tier];
+                return (
+                  <div key={tier.tier} className={`p-4 rounded-lg border ${tier.tier === "gold" ? "border-yellow-400 bg-yellow-50" : ""}`}>
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-3">
+                        {TierIcon && <TierIcon className="w-5 h-5 text-yellow-500" />}
+                        <div>
+                          <p className="font-bold capitalize">{tier.tier}</p>
+                          <p className="text-2xl font-bold">${tier.price}<span className="text-sm text-slate-500">/mo</span></p>
+                        </div>
+                      </div>
+                      <Button onClick={() => handleSubscribe(tier.tier)} disabled={!selectedCreator} className={tier.tier === "gold" ? "bg-yellow-500 hover:bg-yellow-600" : ""}>
+                        Subscribe
+                      </Button>
+                    </div>
+                    <div className="mt-2 text-sm">
+                      <p className="text-emerald-600">Creator gets: ${tier.creator_payout.toFixed(2)}</p>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* Creator Selection */}
+        <Card>
+          <CardHeader>
+            <CardTitle>Select Creator</CardTitle>
+          </CardHeader>
+          <CardContent>
+            {loading ? (
+              <Loader2 className="w-6 h-6 animate-spin mx-auto" />
+            ) : creators.length === 0 ? (
+              <p className="text-slate-500 text-center">No creators yet</p>
+            ) : (
+              <div className="space-y-3">
+                {creators.map((creator) => (
+                  <Button
+                    key={creator.id}
+                    variant={selectedCreator?.id === creator.id ? "default" : "outline"}
+                    className="w-full justify-start"
+                    onClick={() => setSelectedCreator(creator)}
+                  >
+                    <Avatar className="w-8 h-8 mr-2">
+                      <AvatarFallback>{creator.display_name?.charAt(0)}</AvatarFallback>
+                    </Avatar>
+                    <div className="text-left">
+                      <p>{creator.display_name}</p>
+                      <p className="text-xs opacity-70">{creator.subscriber_count || 0} subscribers</p>
+                    </div>
+                  </Button>
+                ))}
+              </div>
+            )}
+
+            {selectedCreator && Object.keys(paymentLinks).length > 0 && (
+              <div className="mt-6">
+                <p className="font-medium mb-3">Direct Payment (100% to creator)</p>
+                <div className="space-y-2">
+                  {Object.entries(paymentLinks).map(([type, url]) => (
+                    <a key={type} href={url} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 p-3 rounded-lg bg-slate-50 hover:bg-slate-100">
+                      <span className="capitalize">{type}</span>
+                      <ExternalLink className="w-4 h-4 ml-auto" />
+                    </a>
+                  ))}
+                </div>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+    </div>
+  );
+};
+
+// Links & QR Page
+const LinksPage = () => {
+  const [links, setLinks] = useState([]);
+  const [creators, setCreators] = useState([]);
+  const [selectedCreator, setSelectedCreator] = useState(null);
+  const [showDialog, setShowDialog] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [formData, setFormData] = useState({ link_type: "stream", target_id: "" });
+
+  useEffect(() => {
+    const loadCreators = async () => {
+      try {
+        const res = await api.getCreators();
+        setCreators(res.data);
+        if (res.data.length > 0) setSelectedCreator(res.data[0]);
+      } catch (error) {
+        console.error("Failed to load creators");
+      }
+    };
+    loadCreators();
+  }, []);
+
+  const loadLinks = useCallback(async () => {
+    if (!selectedCreator) return;
+    try {
+      const res = await api.getCreatorLinks(selectedCreator.id);
+      setLinks(res.data);
+    } catch (error) {
+      console.error("Failed to load links");
+    }
+  }, [selectedCreator]);
+
+  useEffect(() => { loadLinks(); }, [loadLinks]);
 
   const handleCreate = async () => {
-    if (!formData.name || !formData.version) {
-      toast.error("Please fill in required fields");
-      return;
-    }
-
+    if (!formData.target_id) { toast.error("Please enter a target ID"); return; }
     setCreating(true);
     try {
-      await api.createDeployment(formData);
-      toast.success("Deployment started!");
+      await api.generateLink(selectedCreator.id, formData);
+      toast.success("Link created!");
       setShowDialog(false);
-      setFormData({
-        name: "",
-        version: "1.0.0",
-        environment: "development",
-        replicas: 1,
-        cpu_limit: "500m",
-        memory_limit: "512Mi"
-      });
-      setTimeout(loadData, 2000);
+      setFormData({ link_type: "stream", target_id: "" });
+      loadLinks();
     } catch (error) {
-      toast.error("Failed to create deployment");
+      toast.error("Failed to create link");
     } finally {
       setCreating(false);
     }
   };
 
-  const handleAction = async (deploymentId, action, replicas = null) => {
-    try {
-      await api.deploymentAction(deploymentId, { action, replicas });
-      toast.success(`Action '${action}' executed`);
-      setTimeout(loadData, 1000);
-    } catch (error) {
-      toast.error(`Failed to ${action} deployment`);
-    }
-  };
-
-  const viewLogs = async (deployment) => {
-    setSelectedDeployment(deployment);
-    try {
-      const res = await api.getDeploymentLogs(deployment.id);
-      setLogs(res.data.logs || []);
-    } catch (error) {
-      setLogs(["Failed to load logs"]);
-    }
-  };
-
-  const getStatusBadge = (status) => {
-    const styles = {
-      running: "bg-emerald-500",
-      building: "bg-yellow-500",
-      deploying: "bg-blue-500",
-      stopped: "bg-slate-500",
-      failed: "bg-red-500",
-      rolling_back: "bg-orange-500",
-      pending: "bg-slate-400"
-    };
-    return <Badge className={styles[status] || "bg-slate-500"}>{status}</Badge>;
-  };
-
-  const getEnvBadge = (env) => {
-    const styles = {
-      production: "bg-red-100 text-red-700 border-red-200",
-      staging: "bg-yellow-100 text-yellow-700 border-yellow-200",
-      development: "bg-blue-100 text-blue-700 border-blue-200"
-    };
-    return <Badge variant="outline" className={styles[env]}>{env}</Badge>;
+  const copyLink = (code) => {
+    navigator.clipboard.writeText(`https://seewhy.live/l/${code}`);
+    toast.success("Link copied!");
   };
 
   return (
-    <div className="space-y-6" data-testid="deployments-page">
+    <div className="space-y-6" data-testid="links-page">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-3xl font-bold text-slate-900 dark:text-white">Deployments</h1>
-          <p className="text-slate-500 dark:text-slate-400 mt-1">Monitor and manage your infrastructure</p>
+          <h1 className="text-3xl font-bold">Custom Links & QR Codes</h1>
+          <p className="text-slate-500 mt-1">Generate trackable short links with QR codes</p>
         </div>
         <Dialog open={showDialog} onOpenChange={setShowDialog}>
           <DialogTrigger asChild>
-            <Button className="gap-2" data-testid="create-deployment-btn">
-              <Plus className="w-4 h-4" />
-              New Deployment
+            <Button className="gap-2 bg-pink-500 hover:bg-pink-600" disabled={!selectedCreator}>
+              <Plus className="w-4 h-4" /> New Link
             </Button>
           </DialogTrigger>
-          <DialogContent className="sm:max-w-[500px]">
+          <DialogContent>
             <DialogHeader>
-              <DialogTitle>Create Deployment</DialogTitle>
-              <DialogDescription>
-                Deploy a new service to your infrastructure
-              </DialogDescription>
+              <DialogTitle>Generate Custom Link</DialogTitle>
             </DialogHeader>
             <div className="space-y-4 py-4">
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <Label>Service Name</Label>
-                  <Input
-                    placeholder="e.g., api-server"
-                    value={formData.name}
-                    onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                    data-testid="deployment-name-input"
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label>Version</Label>
-                  <Input
-                    placeholder="e.g., 1.0.0"
-                    value={formData.version}
-                    onChange={(e) => setFormData({ ...formData, version: e.target.value })}
-                    data-testid="deployment-version-input"
-                  />
-                </div>
-              </div>
               <div className="space-y-2">
-                <Label>Environment</Label>
-                <Select value={formData.environment} onValueChange={(v) => setFormData({ ...formData, environment: v })}>
-                  <SelectTrigger data-testid="deployment-env-select">
-                    <SelectValue />
-                  </SelectTrigger>
+                <Label>Link Type</Label>
+                <Select value={formData.link_type} onValueChange={(v) => setFormData({ ...formData, link_type: v })}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="development">Development</SelectItem>
-                    <SelectItem value="staging">Staging</SelectItem>
-                    <SelectItem value="production">Production</SelectItem>
+                    <SelectItem value="stream">Stream</SelectItem>
+                    <SelectItem value="profile">Profile</SelectItem>
+                    <SelectItem value="payment">Payment</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
-              <div className="grid grid-cols-3 gap-4">
-                <div className="space-y-2">
-                  <Label>Replicas</Label>
-                  <Input
-                    type="number"
-                    min="1"
-                    max="10"
-                    value={formData.replicas}
-                    onChange={(e) => setFormData({ ...formData, replicas: parseInt(e.target.value) })}
-                    data-testid="deployment-replicas-input"
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label>CPU Limit</Label>
-                  <Select value={formData.cpu_limit} onValueChange={(v) => setFormData({ ...formData, cpu_limit: v })}>
-                    <SelectTrigger>
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="250m">250m</SelectItem>
-                      <SelectItem value="500m">500m</SelectItem>
-                      <SelectItem value="1000m">1 CPU</SelectItem>
-                      <SelectItem value="2000m">2 CPU</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="space-y-2">
-                  <Label>Memory</Label>
-                  <Select value={formData.memory_limit} onValueChange={(v) => setFormData({ ...formData, memory_limit: v })}>
-                    <SelectTrigger>
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="256Mi">256 MB</SelectItem>
-                      <SelectItem value="512Mi">512 MB</SelectItem>
-                      <SelectItem value="1Gi">1 GB</SelectItem>
-                      <SelectItem value="2Gi">2 GB</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
+              <div className="space-y-2">
+                <Label>Target ID</Label>
+                <Input placeholder="Stream/Profile/Payment ID" value={formData.target_id} onChange={(e) => setFormData({ ...formData, target_id: e.target.value })} />
               </div>
             </div>
             <DialogFooter>
               <Button variant="outline" onClick={() => setShowDialog(false)}>Cancel</Button>
-              <Button onClick={handleCreate} disabled={creating} data-testid="submit-deployment-btn">
-                {creating ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Server className="w-4 h-4 mr-2" />}
-                Deploy
+              <Button onClick={handleCreate} disabled={creating} className="bg-pink-500 hover:bg-pink-600">
+                {creating ? <Loader2 className="w-4 h-4 animate-spin" /> : <Link2 className="w-4 h-4" />} Generate
               </Button>
             </DialogFooter>
           </DialogContent>
         </Dialog>
       </div>
 
-      {/* System Health Overview */}
-      {systemHealth && (
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Activity className="w-5 h-5 text-emerald-500" />
-              System Health
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-              <div className="text-center p-4 rounded-lg bg-slate-50 dark:bg-slate-800">
-                <div className={`w-3 h-3 rounded-full mx-auto mb-2 ${systemHealth.status === "healthy" ? "bg-emerald-500" : "bg-yellow-500"}`} />
-                <p className="text-sm font-medium capitalize">{systemHealth.status}</p>
-                <p className="text-xs text-slate-500">Overall Status</p>
-              </div>
-              <div className="text-center p-4 rounded-lg bg-slate-50 dark:bg-slate-800">
-                <p className="text-2xl font-bold text-emerald-500">{systemHealth.services?.healthy || 0}</p>
-                <p className="text-xs text-slate-500">Healthy Services</p>
-              </div>
-              <div className="text-center p-4 rounded-lg bg-slate-50 dark:bg-slate-800">
-                <p className="text-2xl font-bold text-blue-500">{systemHealth.deployments?.running || 0}</p>
-                <p className="text-xs text-slate-500">Running Deployments</p>
-              </div>
-              <div className="text-center p-4 rounded-lg bg-slate-50 dark:bg-slate-800">
-                <p className="text-2xl font-bold text-violet-500">{systemHealth.streams?.live || 0}</p>
-                <p className="text-xs text-slate-500">Live Streams</p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
+      {/* Creator Selection */}
+      {creators.length > 0 && (
+        <div className="flex gap-2">
+          {creators.map((creator) => (
+            <Button key={creator.id} variant={selectedCreator?.id === creator.id ? "default" : "outline"} onClick={() => setSelectedCreator(creator)}>
+              {creator.display_name}
+            </Button>
+          ))}
+        </div>
       )}
 
-      {loading ? (
-        <div className="flex items-center justify-center h-64">
-          <Loader2 className="w-8 h-8 animate-spin text-violet-500" />
-        </div>
-      ) : deployments.length === 0 ? (
+      {/* Links Grid */}
+      {links.length === 0 ? (
         <Card>
           <CardContent className="flex flex-col items-center justify-center py-12">
-            <Server className="w-12 h-12 text-slate-300 mb-4" />
-            <p className="text-slate-500">No deployments yet</p>
-            <p className="text-sm text-slate-400">Create your first deployment</p>
+            <Link2 className="w-12 h-12 text-slate-300 mb-4" />
+            <p className="text-slate-500">No links yet</p>
           </CardContent>
         </Card>
       ) : (
-        <div className="grid gap-4">
-          {deployments.map((deployment) => (
-            <Card key={deployment.id} data-testid={`deployment-card-${deployment.id}`}>
-              <CardContent className="p-6">
-                <div className="flex items-start justify-between">
-                  <div className="flex items-start gap-4">
-                    <div className={`w-12 h-12 rounded-lg flex items-center justify-center ${
-                      deployment.status === "running" ? "bg-emerald-100 dark:bg-emerald-900" : 
-                      deployment.status === "failed" ? "bg-red-100 dark:bg-red-900" : 
-                      "bg-slate-100 dark:bg-slate-800"
-                    }`}>
-                      <Server className={`w-6 h-6 ${
-                        deployment.status === "running" ? "text-emerald-500" :
-                        deployment.status === "failed" ? "text-red-500" :
-                        "text-slate-500"
-                      }`} />
-                    </div>
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <h3 className="font-semibold text-lg">{deployment.name}</h3>
-                        <span className="text-sm text-slate-500">v{deployment.version}</span>
-                      </div>
-                      <div className="flex items-center gap-2 mt-1">
-                        {getStatusBadge(deployment.status)}
-                        {getEnvBadge(deployment.environment)}
-                      </div>
-                      <div className="flex items-center gap-4 mt-3 text-sm text-slate-500">
-                        <span className="flex items-center gap-1">
-                          <Cpu className="w-4 h-4" />
-                          {deployment.cpu_limit}
-                        </span>
-                        <span className="flex items-center gap-1">
-                          <HardDrive className="w-4 h-4" />
-                          {deployment.memory_limit}
-                        </span>
-                        <span className="flex items-center gap-1">
-                          <Server className="w-4 h-4" />
-                          {deployment.replicas}/{deployment.target_replicas} replicas
-                        </span>
-                      </div>
-                    </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {links.map((link) => (
+            <Card key={link.id}>
+              <CardContent className="p-4">
+                <div className="flex items-start justify-between mb-3">
+                  <div>
+                    <Badge variant="outline" className="capitalize mb-2">{link.link_type}</Badge>
+                    <p className="font-mono text-sm text-pink-600">seewhy.live/l/{link.short_code}</p>
                   </div>
-                  <div className="flex items-center gap-2">
-                    {deployment.status === "running" && (
-                      <>
-                        <Button variant="outline" size="sm" onClick={() => handleAction(deployment.id, "scale", deployment.replicas + 1)} data-testid={`scale-up-${deployment.id}`}>
-                          <ArrowUpDown className="w-4 h-4 mr-1" />
-                          Scale
-                        </Button>
-                        <Button variant="outline" size="sm" onClick={() => handleAction(deployment.id, "restart")} data-testid={`restart-${deployment.id}`}>
-                          <RefreshCw className="w-4 h-4 mr-1" />
-                          Restart
-                        </Button>
-                        <Button variant="outline" size="sm" onClick={() => handleAction(deployment.id, "stop")} data-testid={`stop-${deployment.id}`}>
-                          <Square className="w-4 h-4 mr-1" />
-                          Stop
-                        </Button>
-                      </>
-                    )}
-                    {deployment.status === "stopped" && (
-                      <Button variant="outline" size="sm" onClick={() => handleAction(deployment.id, "start")} data-testid={`start-${deployment.id}`}>
-                        <Play className="w-4 h-4 mr-1" />
-                        Start
-                      </Button>
-                    )}
-                    {deployment.status === "failed" && (
-                      <Button variant="outline" size="sm" onClick={() => handleAction(deployment.id, "rollback")} data-testid={`rollback-${deployment.id}`}>
-                        <RotateCcw className="w-4 h-4 mr-1" />
-                        Rollback
-                      </Button>
-                    )}
-                    <Button variant="outline" size="sm" onClick={() => viewLogs(deployment)} data-testid={`logs-${deployment.id}`}>
-                      <Terminal className="w-4 h-4" />
-                    </Button>
-                  </div>
+                  <img src={api.getQRCode(link.short_code)} alt="QR Code" className="w-16 h-16 rounded" />
                 </div>
-
-                {/* Service Health */}
-                {deployment.services && deployment.services.length > 0 && (
-                  <div className="mt-4 p-4 rounded-lg bg-slate-50 dark:bg-slate-800">
-                    <p className="text-sm font-medium mb-3">Services</p>
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                      {deployment.services.map((service, idx) => (
-                        <div key={idx} className="flex items-center justify-between p-2 rounded bg-white dark:bg-slate-700">
-                          <div className="flex items-center gap-2">
-                            <div className={`w-2 h-2 rounded-full ${
-                              service.status === "healthy" ? "bg-emerald-500" :
-                              service.status === "degraded" ? "bg-yellow-500" :
-                              "bg-red-500"
-                            }`} />
-                            <span className="text-sm">{service.name}</span>
-                          </div>
-                          <div className="text-xs text-slate-500">
-                            CPU: {service.cpu_usage?.toFixed(1)}%
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
+                <div className="flex items-center justify-between">
+                  <span className="text-sm text-slate-500">{link.click_count || 0} clicks</span>
+                  <Button size="sm" variant="outline" onClick={() => copyLink(link.short_code)}>
+                    <Copy className="w-4 h-4" />
+                  </Button>
+                </div>
               </CardContent>
             </Card>
           ))}
         </div>
       )}
+    </div>
+  );
+};
 
-      {/* Logs Dialog */}
-      <Dialog open={!!selectedDeployment} onOpenChange={() => setSelectedDeployment(null)}>
-        <DialogContent className="sm:max-w-[700px]">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <Terminal className="w-5 h-5" />
-              {selectedDeployment?.name} Logs
-            </DialogTitle>
-          </DialogHeader>
-          <ScrollArea className="h-[400px] mt-4">
-            <div className="font-mono text-sm bg-slate-900 text-slate-100 p-4 rounded-lg">
-              {logs.map((log, idx) => (
-                <div key={idx} className="py-1 border-b border-slate-800 last:border-0">
-                  {log}
+// Webhooks Page
+const WebhooksPage = () => {
+  const [webhooks, setWebhooks] = useState([]);
+  const [creators, setCreators] = useState([]);
+  const [selectedCreator, setSelectedCreator] = useState(null);
+  const [events, setEvents] = useState([]);
+  const [showDialog, setShowDialog] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [formData, setFormData] = useState({ url: "", events: [] });
+
+  useEffect(() => {
+    const loadData = async () => {
+      try {
+        const [creatorsRes, eventsRes] = await Promise.all([
+          api.getCreators(),
+          api.getWebhookEvents()
+        ]);
+        setCreators(creatorsRes.data);
+        setEvents(eventsRes.data || []);
+        if (creatorsRes.data.length > 0) setSelectedCreator(creatorsRes.data[0]);
+      } catch (error) {
+        console.error("Failed to load data");
+      }
+    };
+    loadData();
+  }, []);
+
+  const loadWebhooks = useCallback(async () => {
+    if (!selectedCreator) return;
+    try {
+      const res = await api.getWebhooks(selectedCreator.id);
+      setWebhooks(res.data);
+    } catch (error) {
+      console.error("Failed to load webhooks");
+    }
+  }, [selectedCreator]);
+
+  useEffect(() => { loadWebhooks(); }, [loadWebhooks]);
+
+  const handleCreate = async () => {
+    if (!formData.url || formData.events.length === 0) { toast.error("Please fill all fields"); return; }
+    setCreating(true);
+    try {
+      await api.createWebhook(selectedCreator.id, formData);
+      toast.success("Webhook created!");
+      setShowDialog(false);
+      setFormData({ url: "", events: [] });
+      loadWebhooks();
+    } catch (error) {
+      toast.error("Failed to create webhook");
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const handleDelete = async (id) => {
+    try {
+      await api.deleteWebhook(id);
+      toast.success("Webhook deleted");
+      loadWebhooks();
+    } catch (error) {
+      toast.error("Failed to delete webhook");
+    }
+  };
+
+  const toggleEvent = (event) => {
+    if (formData.events.includes(event)) {
+      setFormData({ ...formData, events: formData.events.filter(e => e !== event) });
+    } else {
+      setFormData({ ...formData, events: [...formData.events, event] });
+    }
+  };
+
+  return (
+    <div className="space-y-6" data-testid="webhooks-page">
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-3xl font-bold">Webhooks</h1>
+          <p className="text-slate-500 mt-1">Real-time event notifications</p>
+        </div>
+        <Dialog open={showDialog} onOpenChange={setShowDialog}>
+          <DialogTrigger asChild>
+            <Button className="gap-2 bg-pink-500 hover:bg-pink-600" disabled={!selectedCreator}>
+              <Plus className="w-4 h-4" /> New Webhook
+            </Button>
+          </DialogTrigger>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Create Webhook</DialogTitle>
+            </DialogHeader>
+            <div className="space-y-4 py-4">
+              <div className="space-y-2">
+                <Label>Webhook URL</Label>
+                <Input placeholder="https://your-server.com/webhook" value={formData.url} onChange={(e) => setFormData({ ...formData, url: e.target.value })} />
+              </div>
+              <div className="space-y-2">
+                <Label>Events</Label>
+                <div className="grid grid-cols-2 gap-2">
+                  {events.map((event) => (
+                    <Button key={event} variant={formData.events.includes(event) ? "default" : "outline"} size="sm" className="justify-start text-xs" onClick={() => toggleEvent(event)}>
+                      {event}
+                    </Button>
+                  ))}
                 </div>
-              ))}
+              </div>
             </div>
-          </ScrollArea>
-        </DialogContent>
-      </Dialog>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setShowDialog(false)}>Cancel</Button>
+              <Button onClick={handleCreate} disabled={creating} className="bg-pink-500 hover:bg-pink-600">
+                {creating ? <Loader2 className="w-4 h-4 animate-spin" /> : null} Create
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      </div>
+
+      {/* Creator Selection */}
+      {creators.length > 0 && (
+        <div className="flex gap-2">
+          {creators.map((creator) => (
+            <Button key={creator.id} variant={selectedCreator?.id === creator.id ? "default" : "outline"} onClick={() => setSelectedCreator(creator)}>
+              {creator.display_name}
+            </Button>
+          ))}
+        </div>
+      )}
+
+      {/* Webhooks List */}
+      {webhooks.length === 0 ? (
+        <Card>
+          <CardContent className="flex flex-col items-center justify-center py-12">
+            <Webhook className="w-12 h-12 text-slate-300 mb-4" />
+            <p className="text-slate-500">No webhooks configured</p>
+          </CardContent>
+        </Card>
+      ) : (
+        <div className="space-y-4">
+          {webhooks.map((webhook) => (
+            <Card key={webhook.id}>
+              <CardContent className="p-4">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="font-mono text-sm">{webhook.url}</p>
+                    <div className="flex flex-wrap gap-1 mt-2">
+                      {webhook.events?.map((event) => (
+                        <Badge key={event} variant="outline" className="text-xs">{event}</Badge>
+                      ))}
+                    </div>
+                  </div>
+                  <Button variant="outline" size="sm" onClick={() => handleDelete(webhook.id)}>
+                    <Trash2 className="w-4 h-4" />
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};
+
+// Vault Pro Page
+const VaultPage = () => {
+  const [secrets, setSecrets] = useState([]);
+  const [showDialog, setShowDialog] = useState(false);
+  const [storing, setStoring] = useState(false);
+  const [formData, setFormData] = useState({ service: "", api_key: "" });
+  const userId = "demo_user";
+
+  const loadSecrets = useCallback(async () => {
+    try {
+      const res = await api.getSecrets(userId);
+      setSecrets(res.data);
+    } catch (error) {
+      console.error("Failed to load secrets");
+    }
+  }, []);
+
+  useEffect(() => { loadSecrets(); }, [loadSecrets]);
+
+  const handleStore = async () => {
+    if (!formData.service || !formData.api_key) { toast.error("Please fill all fields"); return; }
+    setStoring(true);
+    try {
+      await api.storeSecret(userId, formData);
+      toast.success("Secret stored securely!");
+      setShowDialog(false);
+      setFormData({ service: "", api_key: "" });
+      loadSecrets();
+    } catch (error) {
+      toast.error("Failed to store secret");
+    } finally {
+      setStoring(false);
+    }
+  };
+
+  return (
+    <div className="space-y-6" data-testid="vault-page">
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-3xl font-bold">Vault Pro</h1>
+          <p className="text-slate-500 mt-1">AES-256-GCM encrypted API key storage</p>
+        </div>
+        <Dialog open={showDialog} onOpenChange={setShowDialog}>
+          <DialogTrigger asChild>
+            <Button className="gap-2 bg-purple-500 hover:bg-purple-600">
+              <Plus className="w-4 h-4" /> Store Secret
+            </Button>
+          </DialogTrigger>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Store API Key</DialogTitle>
+              <DialogDescription>Your key will be encrypted with AES-256-GCM</DialogDescription>
+            </DialogHeader>
+            <div className="space-y-4 py-4">
+              <div className="space-y-2">
+                <Label>Service Name</Label>
+                <Input placeholder="e.g., YouTube, Stripe, Twitch" value={formData.service} onChange={(e) => setFormData({ ...formData, service: e.target.value })} />
+              </div>
+              <div className="space-y-2">
+                <Label>API Key</Label>
+                <Input type="password" placeholder="Your API key" value={formData.api_key} onChange={(e) => setFormData({ ...formData, api_key: e.target.value })} />
+              </div>
+            </div>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setShowDialog(false)}>Cancel</Button>
+              <Button onClick={handleStore} disabled={storing} className="bg-purple-500 hover:bg-purple-600">
+                {storing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Lock className="w-4 h-4" />} Encrypt & Store
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      </div>
+
+      {/* Security Info */}
+      <Card className="border-purple-200 bg-gradient-to-r from-purple-50 to-indigo-50">
+        <CardContent className="p-6">
+          <div className="flex items-center gap-4">
+            <div className="w-12 h-12 rounded-full bg-purple-500 flex items-center justify-center">
+              <Shield className="w-6 h-6 text-white" />
+            </div>
+            <div>
+              <h3 className="font-bold">Military-Grade Encryption</h3>
+              <p className="text-sm text-purple-700">AES-256-GCM with unique salt per secret • Master key rotation • Never logs plaintext</p>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Secrets List */}
+      {secrets.length === 0 ? (
+        <Card>
+          <CardContent className="flex flex-col items-center justify-center py-12">
+            <Shield className="w-12 h-12 text-slate-300 mb-4" />
+            <p className="text-slate-500">No secrets stored yet</p>
+          </CardContent>
+        </Card>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {secrets.map((secret) => (
+            <Card key={secret.id}>
+              <CardContent className="p-4">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-full bg-purple-100 flex items-center justify-center">
+                    <Lock className="w-5 h-5 text-purple-600" />
+                  </div>
+                  <div>
+                    <p className="font-medium">{secret.service}</p>
+                    <p className="text-xs text-slate-500">ID: {secret.id.substring(0, 8)}...</p>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      )}
     </div>
   );
 };
@@ -2290,13 +1627,13 @@ function App() {
           <main className="p-4 md:p-6 lg:p-8">
             <Routes>
               <Route path="/" element={<Dashboard />} />
-              <Route path="/workflows" element={<WorkflowsPage />} />
-              <Route path="/chatbots" element={<ChatbotsPage />} />
-              <Route path="/podcasts" element={<PodcastsPage />} />
-              <Route path="/streaming" element={<StreamingPage />} />
-              <Route path="/deployments" element={<DeploymentsPage />} />
-              <Route path="/projects" element={<ProjectsPage />} />
-              <Route path="/analytics" element={<AnalyticsPage />} />
+              <Route path="/streams" element={<StreamsPage />} />
+              <Route path="/panels" element={<PanelsPage />} />
+              <Route path="/chat" element={<ChatPage />} />
+              <Route path="/monetization" element={<MonetizationPage />} />
+              <Route path="/links" element={<LinksPage />} />
+              <Route path="/webhooks" element={<WebhooksPage />} />
+              <Route path="/vault" element={<VaultPage />} />
             </Routes>
           </main>
         </div>
