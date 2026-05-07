@@ -137,6 +137,39 @@ const LiveDot = ({ color = T.crimson }) => (
     background: color, animation: "blink 1.2s infinite", marginRight: 5 }} />
 );
 
+// ─── TICKER ───────────────────────────────────────────────────────────────────
+function Ticker() {
+  const items = [
+    "🔴 Washington Classic · Apr 11 · Jamar's Sports Bar, Des Moines WA",
+    "💰 $1,000 Prize Pool · Domino Entertainment",
+    "⚡ 90/10 Revenue Split — triple-enforced",
+    "🛡 Guardian AI — 95% moderation accuracy · ~150ms",
+    "🔐 Vault Pro — AES-256-GCM stream key encryption",
+    "⚔ PK Battles — head-to-head live, gift voting, real-time scoring",
+    "📡 Per-Guest Destination Streaming — route every guest independently",
+    "🎲 VibeN'Bones × Cali Bones",
+    "🤖 AIverse Podcast — New Episode Weekly",
+    "📖 Memoirs of a Shy Girl — Now Streaming",
+  ];
+  const rep = [...items, ...items, ...items, ...items];
+  return (
+    <div style={{
+      background: T.burgundy, borderBottom: `1px solid ${T.muted}`,
+      height: 25, overflow: "hidden", display: "flex", alignItems: "center",
+      position: "fixed", top: 0, left: 66, right: 0, zIndex: 99
+    }}>
+      <div style={{
+        display: "inline-flex", gap: 60, whiteSpace: "nowrap",
+        animation: "ticker 60s linear infinite",
+        fontSize: 10, fontFamily: "'IBM Plex Mono'",
+        color: "rgba(255,255,255,.88)"
+      }}>
+        {rep.map((it, i) => <span key={i}>{it}</span>)}
+      </div>
+    </div>
+  );
+}
+
 // ─── NAV ──────────────────────────────────────────────────────────────────────
 const NAV = [
   { id: "stage",     icon: "📡", label: "STAGE"  },
@@ -1334,7 +1367,8 @@ export default function SeeWhyApp() {
     <>
       <style>{G}</style>
       <NavBar active={active} setActive={setActive} />
-      <main style={{ marginLeft: 66, minHeight: "100vh", padding: 22 }}>
+      <Ticker />
+      <main style={{ marginLeft: 66, marginTop: 25, minHeight: "calc(100vh - 25px)", padding: 22 }}>
         {PANELS[active]}
       </main>
     </>
