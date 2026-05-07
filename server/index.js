@@ -128,6 +128,116 @@ app.post('/api/share', (req, res) => {
   return jsonResponse(res, 200, { success: true, shareUrl: `https://${platform}.com/shared/${contentId}` });
 });
 
+// ─── STAGE: per-guest destination streaming ──────────────────────────────────
+const stageGuests = new Map([
+  [1, { id: 1, name: "SwanyThree",   role: "HOST",  muted: false, camOff: false, viewers: 247, destinations: { youtube: true,  twitch: true,  rtmp: false } }],
+  [2, { id: 2, name: "CaliBones_23", role: "GUEST", muted: false, camOff: false, viewers: 89,  destinations: { youtube: true,  twitch: false, rtmp: false } }],
+  [3, { id: 3, name: "DominoKing",   role: "GUEST", muted: true,  camOff: false, viewers: 134, destinations: { youtube: false, twitch: true,  rtmp: true  } }],
+]);
+
+app.get('/api/stage/guests', (req, res) => {
+  jsonResponse(res, 200, { success: true, guests: Array.from(stageGuests.values()) });
+});
+
+app.patch('/api/stage/guests/:id/destination', (req, res) => {
+  const id = Number(req.params.id);
+  const { platform } = req.body || {};
+  const g = stageGuests.get(id);
+  if (!g) return jsonResponse(res, 404, { success: false, error: 'guest not found' });
+  if (!(platform in g.destinations)) return jsonResponse(res, 400, { success: false, error: 'unknown platform' });
+  g.destinations[platform] = !g.destinations[platform];
+  broadcastToRoom('lobby', { type: 'stage_destination_changed', guestId: id, platform, enabled: g.destinations[platform], ts: Date.now() });
+  jsonResponse(res, 200, { success: true, guest: g });
+});
+
+app.patch('/api/stage/guests/:id', (req, res) => {
+  const id = Number(req.params.id);
+  const g = stageGuests.get(id);
+  if (!g) return jsonResponse(res, 404, { success: false, error: 'guest not found' });
+  const { muted, camOff } = req.body || {};
+  if (typeof muted  === 'boolean') g.muted  = muted;
+  if (typeof camOff === 'boolean') g.camOff = camOff;
+  broadcastToRoom('lobby', { type: 'stage_guest_updated', guest: g, ts: Date.now() });
+  jsonResponse(res, 200, { success: true, guest: g });
+});
+
+// ─── PK BATTLE state ─────────────────────────────────────────────────────────
+const pkState = {
+  active: false,
+  startedAt: null,
+  durationMs: 180000,
+  streamerA: { name: "SwanyThree",   score: 0, viewers: 1247, color: "#EF4444" },
+  streamerB: { name: "CaliBones_23", score: 0, viewers: 982,  color: "#38BDF8" },
+  gifts: [],
+  winner: null,
+};
+
+function pkSnapshot() {
+  const remainingMs = pkState.active && pkState.startedAt
+    ? Math.max(0, pkState.durationMs - (Date.now() - pkState.startedAt))
+    : pkState.durationMs;
+  return { ...pkState, remainingMs };
+}
+
+app.get('/api/pk/state', (req, res) => {
+  jsonResponse(res, 200, { success: true, state: pkSnapshot() });
+});
+
+app.post('/api/pk/start', (req, res) => {
+  const { nameA, nameB } = req.body || {};
+  if (nameA) pkState.streamerA.name = nameA;
+  if (nameB) pkState.streamerB.name = nameB;
+  pkState.active = true;
+  pkState.startedAt = Date.now();
+  pkState.streamerA.score = 0;
+  pkState.streamerB.score = 0;
+  pkState.gifts = [];
+  pkState.winner = null;
+  broadcastToRoom('lobby', { type: 'pk_started', state: pkSnapshot(), ts: Date.now() });
+  jsonResponse(res, 200, { success: true, state: pkSnapshot() });
+});
+
+app.post('/api/pk/end', (req, res) => {
+  pkState.active = false;
+  if (pkState.streamerA.score > pkState.streamerB.score) pkState.winner = 'A';
+  else if (pkState.streamerB.score > pkState.streamerA.score) pkState.winner = 'B';
+  else pkState.winner = 'DRAW';
+  broadcastToRoom('lobby', { type: 'pk_ended', state: pkSnapshot(), ts: Date.now() });
+  jsonResponse(res, 200, { success: true, state: pkSnapshot() });
+});
+
+app.post('/api/pk/gift', (req, res) => {
+  const { side, gift } = req.body || {};
+  if (!pkState.active) return jsonResponse(res, 409, { success: false, error: 'no battle active' });
+  if (!['A', 'B'].includes(side)) return jsonResponse(res, 400, { success: false, error: 'side must be A or B' });
+  if (!gift || typeof gift.value !== 'number') return jsonResponse(res, 400, { success: false, error: 'gift.value required' });
+  const target = side === 'A' ? pkState.streamerA : pkState.streamerB;
+  target.score += gift.value;
+  const event = { id: Date.now() + Math.random(), side, gift, ts: Date.now() };
+  pkState.gifts.push(event);
+  if (pkState.gifts.length > 50) pkState.gifts.shift();
+  broadcastToRoom('lobby', { type: 'pk_gift', event, scores: { A: pkState.streamerA.score, B: pkState.streamerB.score }, ts: Date.now() });
+  jsonResponse(res, 200, { success: true, event, state: pkSnapshot() });
+});
+
+// ─── WEBHOOKS health ─────────────────────────────────────────────────────────
+const webhookStatuses = [
+  { id: 'stripe', name: 'Stripe Payments', code: 200, lastDeliveryAt: Date.now() - 14000 },
+  { id: 'ghl',    name: 'GoHighLevel CRM', code: 200, lastDeliveryAt: Date.now() - 53000 },
+  { id: 'n8n',    name: 'n8n Automation',  code: 200, lastDeliveryAt: Date.now() - 8000  },
+  { id: 'lk',     name: 'LiveKit Events',  code: 200, lastDeliveryAt: Date.now() - 22000 },
+];
+
+app.get('/api/webhooks/status', (req, res) => {
+  // simulate occasional 5xx for realism
+  const hooks = webhookStatuses.map(h => ({
+    ...h,
+    code: Math.random() > 0.97 ? 502 : 200,
+    lastDeliveryAt: Date.now() - Math.floor(Math.random() * 60000),
+  }));
+  jsonResponse(res, 200, { success: true, hooks });
+});
+
 // attach raw server for WebSocket upgrade
 const server = require('http').createServer(app);
 

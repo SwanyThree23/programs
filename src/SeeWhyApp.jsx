@@ -37,6 +37,50 @@ function useLocalStorage(key, init) {
   return [val, set];
 }
 
+// Backend wiring
+const API_BASE = (typeof window !== "undefined" && window.location.hostname === "localhost")
+  ? "http://localhost:4001"
+  : "";
+const WS_BASE = API_BASE.replace(/^http/, "ws") || (typeof window !== "undefined" ? `ws://${window.location.host}` : "");
+
+async function apiFetch(path, opts = {}) {
+  const token = (() => { try { return localStorage.getItem("seewhy_token"); } catch { return null; } })();
+  const headers = { "Content-Type": "application/json", ...(opts.headers || {}) };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const res = await fetch(`${API_BASE}${path}`, { ...opts, headers });
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(`HTTP ${res.status}: ${text || res.statusText}`);
+  }
+  return res.json();
+}
+
+function useWS(onMessage) {
+  const onMsgRef = useRef(onMessage);
+  useEffect(() => { onMsgRef.current = onMessage; }, [onMessage]);
+  useEffect(() => {
+    if (!WS_BASE) return;
+    let ws, retry, closed = false;
+    const open = () => {
+      try {
+        ws = new WebSocket(WS_BASE);
+        ws.onopen = () => ws.send(JSON.stringify({ type: "join", room: "lobby" }));
+        ws.onmessage = (ev) => {
+          try { onMsgRef.current?.(JSON.parse(ev.data)); } catch {}
+        };
+        ws.onclose = () => {
+          if (!closed) retry = setTimeout(open, 2500);
+        };
+        ws.onerror = () => { try { ws.close(); } catch {} };
+      } catch {
+        retry = setTimeout(open, 2500);
+      }
+    };
+    open();
+    return () => { closed = true; clearTimeout(retry); try { ws?.close(); } catch {} };
+  }, []);
+}
+
 const G = `
   @import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&family=IBM+Plex+Mono:wght@400;600&family=DM+Sans:wght@400;600&display=swap');
   *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
@@ -221,28 +265,47 @@ const PLATFORMS = [
 ];
 
 function StagePanel() {
-  const [guests, setGuests] = useState([
-    { id: 1, name: "SwanyThree",   role: "HOST",  muted: false, camOff: false,
-      destinations: { youtube: true, twitch: true, rtmp: false }, viewers: 247 },
-    { id: 2, name: "CaliBones_23", role: "GUEST", muted: false, camOff: false,
-      destinations: { youtube: true, twitch: false, rtmp: false }, viewers: 89 },
-    { id: 3, name: "DominoKing",   role: "GUEST", muted: true,  camOff: false,
-      destinations: { youtube: false, twitch: true, rtmp: true }, viewers: 134 },
-  ]);
+  const [guests, setGuests] = useState([]);
   const [isLive, setIsLive] = useState(false);
+  const [error, setError] = useState("");
   const COLORS = [T.gold, T.emerald, T.sky, T.amber, T.violet];
+
+  useEffect(() => {
+    apiFetch("/api/stage/guests")
+      .then(j => setGuests(j.guests || []))
+      .catch(e => setError(e.message));
+  }, []);
+
+  useWS(msg => {
+    if (msg.type === "stage_destination_changed") {
+      setGuests(gs => gs.map(g => g.id === msg.guestId
+        ? { ...g, destinations: { ...g.destinations, [msg.platform]: msg.enabled } } : g));
+    } else if (msg.type === "stage_guest_updated") {
+      setGuests(gs => gs.map(g => g.id === msg.guest.id ? msg.guest : g));
+    }
+  });
 
   useEffect(() => {
     if (!isLive) return;
     const iv = setInterval(() => setGuests(gs => gs.map(g => ({
-      ...g, viewers: Math.max(1, g.viewers + Math.floor(Math.random() * 9 - 4))
+      ...g, viewers: Math.max(1, (g.viewers || 0) + Math.floor(Math.random() * 9 - 4))
     }))), 2500);
     return () => clearInterval(iv);
   }, [isLive]);
 
-  const toggleField = (id, f) => setGuests(gs => gs.map(g => g.id === id ? { ...g, [f]: !g[f] } : g));
-  const toggleDest = (id, p) => setGuests(gs => gs.map(g => g.id === id
-    ? { ...g, destinations: { ...g.destinations, [p]: !g.destinations[p] } } : g));
+  const toggleField = (id, f) => {
+    const g = guests.find(x => x.id === id);
+    if (!g) return;
+    apiFetch(`/api/stage/guests/${id}`, { method: "PATCH", body: JSON.stringify({ [f]: !g[f] }) })
+      .then(j => setGuests(gs => gs.map(x => x.id === id ? j.guest : x)))
+      .catch(e => setError(e.message));
+  };
+
+  const toggleDest = (id, p) => {
+    apiFetch(`/api/stage/guests/${id}/destination`, { method: "PATCH", body: JSON.stringify({ platform: p }) })
+      .then(j => setGuests(gs => gs.map(x => x.id === id ? j.guest : x)))
+      .catch(e => setError(e.message));
+  };
 
   const totalViewers = guests.reduce((a, g) => a + g.viewers, 0);
   const totalDests = guests.reduce((a, g) => a + Object.values(g.destinations).filter(Boolean).length, 0);
@@ -266,6 +329,18 @@ function StagePanel() {
           </Btn>
         </div>
       </div>
+
+      {error && (
+        <div style={{ background: `${T.crimson}18`, border: `1px solid ${T.crimson}44`,
+          borderRadius: 6, padding: "8px 12px", fontSize: 10, color: T.crimson,
+          marginBottom: 12, fontFamily: "'IBM Plex Mono'" }}>API: {error}</div>
+      )}
+
+      {guests.length === 0 && !error && (
+        <Card style={{ textAlign: "center", color: T.dim, padding: 30 }}>
+          <Spin /> <div style={{ marginTop: 8, fontSize: 11 }}>Loading guests from /api/stage/guests…</div>
+        </Card>
+      )}
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(260px,1fr))", gap: 12 }}>
         {guests.map(g => {
@@ -390,13 +465,46 @@ function PKBattlePanel() {
     if (feedRef.current) feedRef.current.scrollTop = feedRef.current.scrollHeight;
   }, [giftFeed, chat]);
 
+  // Hydrate from backend
+  useEffect(() => {
+    apiFetch("/api/pk/state").then(j => {
+      const s = j.state;
+      if (!s) return;
+      setStreamerA(a => ({ ...a, ...s.streamerA }));
+      setStreamerB(b => ({ ...b, ...s.streamerB }));
+      setIsActive(s.active);
+      setTimeLeft(Math.ceil(s.remainingMs / 1000));
+      if (s.winner) setWinner(s.winner);
+    }).catch(() => { /* offline ok */ });
+  }, []);
+
+  // Live updates
+  useWS(msg => {
+    if (msg.type === "pk_gift") {
+      setStreamerA(a => ({ ...a, score: msg.scores.A }));
+      setStreamerB(b => ({ ...b, score: msg.scores.B }));
+      setGiftFeed(f => [...f.slice(-8), {
+        ...msg.event, ts: new Date(msg.event.ts).toLocaleTimeString().slice(3, 8)
+      }]);
+    } else if (msg.type === "pk_started") {
+      setStreamerA(a => ({ ...a, score: 0 }));
+      setStreamerB(b => ({ ...b, score: 0 }));
+      setWinner(null); setGiftFeed([]); setTimeLeft(180); setIsActive(true);
+    } else if (msg.type === "pk_ended") {
+      setIsActive(false);
+      if (msg.state?.winner) setWinner(msg.state.winner);
+    }
+  });
+
   const sendGift = (side, gift) => {
     if (!isActive) return;
+    // optimistic
     const setter = side === "A" ? setStreamerA : setStreamerB;
     setter(s => ({ ...s, score: s.score + gift.value }));
     setGiftFeed(f => [...f.slice(-8), {
       id: Date.now() + Math.random(), side, gift, ts: new Date().toLocaleTimeString().slice(3, 8)
     }]);
+    apiFetch("/api/pk/gift", { method: "POST", body: JSON.stringify({ side, gift }) }).catch(() => {});
   };
 
   const sendChat = (side) => {
@@ -408,10 +516,13 @@ function PKBattlePanel() {
   const startBattle = () => {
     setStreamerA(s => ({ ...s, score: 0 }));
     setStreamerB(s => ({ ...s, score: 0 }));
-    setWinner(null);
-    setGiftFeed([]);
-    setTimeLeft(180);
-    setIsActive(true);
+    setWinner(null); setGiftFeed([]); setTimeLeft(180); setIsActive(true);
+    apiFetch("/api/pk/start", { method: "POST", body: JSON.stringify({ nameA: streamerA.name, nameB: streamerB.name }) }).catch(() => {});
+  };
+
+  const endBattle = () => {
+    setIsActive(false);
+    apiFetch("/api/pk/end", { method: "POST" }).catch(() => {});
   };
 
   const totalScore = streamerA.score + streamerB.score || 1;
@@ -496,7 +607,7 @@ function PKBattlePanel() {
               ? <Badge color={T.gold}>{winner === "DRAW" ? "🤝 DRAW" : `👑 ${winner === "A" ? streamerA.name : streamerB.name}`}</Badge>
               : <Badge color={T.dim}>READY</Badge>
           }
-          <Btn variant={isActive ? "crimson" : "violet"} onClick={isActive ? () => setIsActive(false) : startBattle}>
+          <Btn variant={isActive ? "crimson" : "violet"} onClick={isActive ? endBattle : startBattle}>
             {isActive ? "⏹ END" : winner ? "🔄 NEW BATTLE" : "▶ START BATTLE"}
           </Btn>
         </div>
@@ -756,18 +867,68 @@ function WatchPartyPanel() {
 
 // ─── WEBHOOKS ─────────────────────────────────────────────────────────────────
 function WebhookPanel() {
+  const [hooks, setHooks] = useState([]);
+  const [error, setError] = useState("");
+  const [refreshedAt, setRefreshedAt] = useState(null);
+
+  const load = useCallback(() => {
+    apiFetch("/api/webhooks/status")
+      .then(j => { setHooks(j.hooks || []); setError(""); setRefreshedAt(new Date()); })
+      .catch(e => setError(e.message));
+  }, []);
+
+  useEffect(() => {
+    load();
+    const iv = setInterval(load, 5000);
+    return () => clearInterval(iv);
+  }, [load]);
+
+  const fmtAge = (ts) => {
+    const s = Math.floor((Date.now() - ts) / 1000);
+    if (s < 60) return `${s}s ago`;
+    return `${Math.floor(s / 60)}m ago`;
+  };
+
   return (
     <div style={{ animation: "slide-up .3s both" }}>
-      <SecHead title="WEBHOOK HUB" sub="Stripe · GHL · n8n · LiveKit" />
-      {["Stripe Payments", "GoHighLevel CRM", "n8n Automation", "LiveKit Events"].map(h => (
-        <Card key={h} style={{ marginBottom: 9, padding: 13 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <div style={{ width: 7, height: 7, borderRadius: "50%", background: T.emerald }} />
-            <span style={{ fontWeight: 600, fontSize: 12, flex: 1 }}>{h}</span>
-            <Badge color={T.emerald}>200</Badge>
-          </div>
+      <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 16 }}>
+        <SecHead title="WEBHOOK HUB" sub="Stripe · GHL · n8n · LiveKit · auto-refresh 5s" />
+        <div style={{ marginLeft: "auto", display: "flex", gap: 8, alignItems: "center" }}>
+          {refreshedAt && (
+            <span style={{ fontFamily: "'IBM Plex Mono'", fontSize: 9, color: T.dim }}>
+              updated {refreshedAt.toLocaleTimeString().slice(0, 8)}
+            </span>
+          )}
+          <Btn size="sm" variant="ghost" onClick={load}>↻ REFRESH</Btn>
+        </div>
+      </div>
+      {error && (
+        <div style={{ background: `${T.crimson}18`, border: `1px solid ${T.crimson}44`,
+          borderRadius: 6, padding: "8px 12px", fontSize: 10, color: T.crimson,
+          marginBottom: 12, fontFamily: "'IBM Plex Mono'" }}>API: {error}</div>
+      )}
+      {hooks.length === 0 && !error && (
+        <Card style={{ textAlign: "center", color: T.dim, padding: 24 }}>
+          <Spin /> <div style={{ marginTop: 8, fontSize: 11 }}>Loading…</div>
         </Card>
-      ))}
+      )}
+      {hooks.map(h => {
+        const ok = h.code >= 200 && h.code < 300;
+        return (
+          <Card key={h.id} style={{ marginBottom: 9, padding: 13 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <div style={{ width: 7, height: 7, borderRadius: "50%",
+                background: ok ? T.emerald : T.crimson,
+                animation: ok ? undefined : "blink 1.2s infinite" }} />
+              <span style={{ fontWeight: 600, fontSize: 12, flex: 1 }}>{h.name}</span>
+              <span style={{ fontFamily: "'IBM Plex Mono'", fontSize: 9, color: T.dim }}>
+                {fmtAge(h.lastDeliveryAt)}
+              </span>
+              <Badge color={ok ? T.emerald : T.crimson}>{h.code}</Badge>
+            </div>
+          </Card>
+        );
+      })}
     </div>
   );
 }
@@ -821,51 +982,91 @@ function ChannelsPanel() {
 
 // ─── PROFILE ──────────────────────────────────────────────────────────────────
 function ProfilePanel() {
-  const [auth, setAuth] = useLocalStorage("sw_auth_v5", null);
-  const [form, setForm] = useState({ email: "", password: "" });
+  const [auth, setAuth] = useLocalStorage("sw_auth_v6", null);
+  const [form, setForm] = useState({ username: "@creator", password: "" });
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+
+  const signIn = async () => {
+    setLoading(true); setError("");
+    try {
+      const j = await apiFetch("/api/auth/login", {
+        method: "POST",
+        body: JSON.stringify({ username: form.username, password: form.password || undefined }),
+      });
+      if (!j.success) throw new Error(j.error || "login failed");
+      try { localStorage.setItem("seewhy_token", j.token); } catch {}
+      setAuth(j.user);
+    } catch (e) {
+      setError(e.message);
+    }
+    setLoading(false);
+  };
+
+  const signOut = () => {
+    try { localStorage.removeItem("seewhy_token"); } catch {}
+    setAuth(null);
+  };
 
   if (auth) return (
     <div style={{ animation: "slide-up .3s both" }}>
-      <SecHead title="PROFILE" sub="Supabase Auth · JWT · RLS" />
-      <Card style={{ maxWidth: 380 }}>
+      <SecHead title="PROFILE" sub="JWT · /api/auth/login" />
+      <Card style={{ maxWidth: 420 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 14, marginBottom: 14 }}>
           <div style={{ width: 56, height: 56, borderRadius: "50%",
             background: `linear-gradient(135deg,${T.burgundy},${T.gold})`,
             display: "flex", alignItems: "center", justifyContent: "center",
             fontSize: 20, color: "#fff", fontFamily: "'Bebas Neue'" }}>
-            {auth.displayName?.[0]?.toUpperCase()}
+            {(auth.username || "?")[0]?.toUpperCase()}
           </div>
           <div>
-            <div style={{ fontWeight: 700, fontSize: 14 }}>{auth.displayName}</div>
-            <div style={{ color: T.ghost, fontSize: 11 }}>{auth.email}</div>
+            <div style={{ fontWeight: 700, fontSize: 14 }}>{auth.username}</div>
+            <div style={{ color: T.ghost, fontSize: 11, fontFamily: "'IBM Plex Mono'" }}>{auth.id}</div>
           </div>
         </div>
-        <Badge color={T.gold}>PRO CREATOR</Badge>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginBottom: 12 }}>
+          {[
+            ["Followers",   auth.followers?.toLocaleString() || "—"],
+            ["Subscribers", auth.subscribers?.toLocaleString() || "—"],
+            ["Balance",     auth.balance != null ? `$${Number(auth.balance).toFixed(2)}` : "—"],
+            ["Monthly",     auth.monthlyRevenue != null ? `$${Number(auth.monthlyRevenue).toFixed(2)}` : "—"],
+          ].map(([k, v]) => (
+            <div key={k} style={{ background: T.slate, borderRadius: 6, padding: "8px 10px" }}>
+              <Lbl>{k}</Lbl>
+              <div style={{ fontFamily: "'IBM Plex Mono'", fontSize: 12, color: T.gold }}>{v}</div>
+            </div>
+          ))}
+        </div>
+        <Badge color={T.gold}>{(auth.tier || "creator").toUpperCase()}</Badge>
         <Divider style={{ margin: "12px 0" }} />
-        <Btn variant="ghost" size="sm" onClick={() => setAuth(null)}>SIGN OUT</Btn>
+        <Btn variant="ghost" size="sm" onClick={signOut}>SIGN OUT</Btn>
       </Card>
     </div>
   );
 
   return (
     <div style={{ animation: "slide-up .3s both", maxWidth: 390, margin: "0 auto" }}>
-      <SecHead title="SIGN IN" sub="Supabase Auth" />
+      <SecHead title="SIGN IN" sub="POST /api/auth/login" />
       <Card style={{ animation: "glow-pulse 3s infinite" }}>
         <div style={{ fontFamily: "'Bebas Neue'", fontSize: 28, color: T.gold,
           letterSpacing: ".1em", textAlign: "center", marginBottom: 18 }}>SEEWHY LIVE</div>
         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-          <Inp type="email" value={form.email} onChange={e => setForm(f => ({ ...f, email: e.target.value }))} placeholder="you@example.com" />
-          <Inp type="password" value={form.password} onChange={e => setForm(f => ({ ...f, password: e.target.value }))} placeholder="••••••••" />
-          <Btn variant="gold" onClick={async () => {
-            setLoading(true);
-            await new Promise(r => setTimeout(r, 1200));
-            setAuth({ id: "usr_" + Math.random().toString(36).slice(2), email: form.email,
-              displayName: form.email.split("@")[0] || "creator" });
-            setLoading(false);
-          }} disabled={loading} style={{ padding: "12px 28px", fontSize: 13 }}>
+          <Inp value={form.username} onChange={e => setForm(f => ({ ...f, username: e.target.value }))} placeholder="@username" />
+          <Inp type="password" value={form.password} onChange={e => setForm(f => ({ ...f, password: e.target.value }))}
+            placeholder="password (optional for demo)"
+            onKeyDown={e => e.key === "Enter" && signIn()} />
+          {error && (
+            <div style={{ background: `${T.crimson}18`, border: `1px solid ${T.crimson}44`,
+              borderRadius: 6, padding: "6px 10px", fontSize: 10, color: T.crimson,
+              fontFamily: "'IBM Plex Mono'" }}>{error}</div>
+          )}
+          <Btn variant="gold" onClick={signIn} disabled={loading || !form.username.trim()}
+            style={{ padding: "12px 28px", fontSize: 13 }}>
             {loading ? <Spin /> : "SIGN IN"}
           </Btn>
+        </div>
+        <div style={{ fontSize: 9, color: T.dim, textAlign: "center", marginTop: 10, fontFamily: "'IBM Plex Mono'" }}>
+          Demo accepts any @username
         </div>
       </Card>
     </div>
